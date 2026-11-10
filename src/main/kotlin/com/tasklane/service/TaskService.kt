@@ -266,6 +266,10 @@ class TaskService(
         // La configuración entra en el modelo como un comando más. El primer valor
         // que emite el StateFlow es el que ya se sembró arriba, así que es inocuo.
         scope.launch { configService.config.collect { apply(TaskCommand.ConfigChanged(it)) } }
+        // Lo que una versión anterior aparcó y ya tiene sitio —las notas, que aquélla no
+        // conoce (3.0.0)— vuelve al arrancar. Sin nada aparcado es una consulta al índice
+        // parcial `task_parked` y no escribe nada.
+        scope.launch(Dispatchers.IO) { apply(TaskCommand.Unpark, undoable = false) }
         scope.launch(Dispatchers.IO) {
             registry.repositories.collect { repositories ->
                 apply(TaskCommand.RepositoriesChanged(repositories))

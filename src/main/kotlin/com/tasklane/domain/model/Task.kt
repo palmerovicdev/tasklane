@@ -92,6 +92,9 @@ data class Task(
         }
     }
 
+    /** Una nota (3.0.0): sin estado, ni prioridad, ni vencimiento. Ver [TasklaneConfig.NOTE]. */
+    val isNote: Boolean get() = stateId == TasklaneConfig.NOTE
+
     /** Primera línea no vacía: lo que se muestra en la fila del árbol. */
     val title: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
         titleRange.let { if (it.isEmpty()) "" else body.substring(it.first, it.last + 1) }

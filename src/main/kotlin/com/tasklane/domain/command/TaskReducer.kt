@@ -93,9 +93,12 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 else Plan(listOf(Mutation.Renormalize(config)), next)
             }
 
+            // Las notas no entran ni salen por aquí: no son un estado de los ajustes.
             is TaskCommand.ReassignState ->
-                if (command.from == command.to) nothing(config)
+                if (command.from == command.to || TasklaneConfig.NOTE in setOf(command.from, command.to)) nothing(config)
                 else Plan(listOf(Mutation.Reassign(command.from, command.to, now)), config)
+
+            is TaskCommand.Unpark -> Plan(listOf(Mutation.Unpark), config)
 
             is TaskCommand.ReassignPriority ->
                 if (command.from == command.to) nothing(config)
@@ -135,7 +138,10 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 // Una tarea vacía no es una tarea: se ignora en vez de crear ruido.
                 if (body.isEmpty()) return nothing(config)
                 val state = command.stateId?.let { config.stateOrDefault(it) } ?: config.defaultState
-                val priority = command.priorityId?.let { config.priorityOrDefault(it) } ?: config.defaultPriority
+                val note = state.id == TasklaneConfig.NOTE
+                // Una nota no tiene prioridad ni vencimiento: se queda en los de por defecto.
+                val priority = command.priorityId?.takeUnless { note }?.let { config.priorityOrDefault(it) }
+                    ?: config.defaultPriority
                 upsert(
                     config,
                     Task(
@@ -151,7 +157,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                         completedAt = if (state.terminal) now else null,
                         order = subject.nextOrder(),
                         tags = clean(command.tags),
-                        dueDate = command.dueDate,
+                        dueDate = command.dueDate.takeUnless { note },
                         anchors = command.anchors.distinct(),
                     ),
                 )
@@ -202,7 +208,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                     next = withDerived(next.copy(body = it))
                 }
                 command.stateId?.let { next = applyState(next, it, config, now) }
-                command.priorityId?.takeIf { it != next.priorityId }?.let {
+                command.priorityId?.takeIf { it != next.priorityId && !next.isNote }?.let {
                     // Igual que ChangePriority: elegir a mano borra la marca que haría
                     // volver sola a una tarea aparcada.
                     next = next.copy(priorityId = it, extra = next.extra - ORIG_PRIORITY)
@@ -210,7 +216,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 clean(command.tags).takeIf { command.tags != null && it != next.tags }?.let {
                     next = next.copy(tags = it)
                 }
-                if (command.dueDate != null) {
+                if (command.dueDate != null && !next.isNote) {
                     // `Optional.empty` es «quítasela», que es distinto de «no la toques».
                     val due = command.dueDate.orElse(null)
                     if (due != next.dueDate) next = next.copy(dueDate = due)
@@ -227,7 +233,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             is TaskCommand.ChangeState -> edit(subject, command.id) { applyState(it, command.stateId, config, now) }
 
             is TaskCommand.ChangePriority -> edit(subject, command.id) { task ->
-                if (task.priorityId == command.priorityId) task
+                if (task.priorityId == command.priorityId || task.isNote) task
                 // Mover a mano es una decisión: deja de ser una huérfana aparcada
                 // y por eso pierde la marca que la haría volver sola.
                 else task.copy(
@@ -243,7 +249,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             }
 
             is TaskCommand.SetDueDate -> edit(subject, command.id) { task ->
-                if (task.dueDate == command.dueDate) task
+                if (task.dueDate == command.dueDate || task.isNote) task
                 else task.copy(dueDate = command.dueDate, updatedAt = now)
             }
 
@@ -587,6 +593,9 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
         now: Instant,
     ): Task {
         if (task.stateId == target) return task
+        // Una nota no tiene estado, y una tarea no se vuelve nota moviéndola (3.0.0):
+        // cubre cambiar de estado, completar y el estado del diálogo.
+        if (task.isNote || target == TasklaneConfig.NOTE) return task
         val state = config.stateOrDefault(target)
         return task.copy(
             stateId = state.id,

@@ -219,6 +219,9 @@ sealed interface TaskCommand {
 
     data class ReassignPriority(val from: PriorityId, val to: PriorityId) : TaskCommand
 
+    /** Devuelve lo aparcado cuyo origen existe. Lo emite el servicio al arrancar. Ver [Mutation.Unpark]. */
+    data object Unpark : TaskCommand
+
     /**
      * Un fichero o un directorio cambió de sitio dentro del IDE, y las anclas de [ids] se
      * van con él (2.13.0). Lo emite `AnchorFiles` al ver el evento de mover o renombrar;

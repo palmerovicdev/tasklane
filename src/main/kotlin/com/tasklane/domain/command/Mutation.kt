@@ -59,6 +59,14 @@ sealed interface Mutation {
      */
     data class Renormalize(val before: com.tasklane.domain.model.TasklaneConfig) : Mutation
 
+    /**
+     * Devuelve a su sitio lo aparcado cuyo estado o prioridad original existe —el paso 4
+     * de [Renormalize], sin lo demás—. Se emite al arrancar (3.0.0): una versión anterior
+     * no conoce las notas y las aparca en el estado por defecto, y sin esto seguirían
+     * siendo tareas hasta el siguiente paso por los ajustes.
+     */
+    data object Unpark : Mutation
+
     /** Saca del almacén un repositorio entero. Lo emite «Exportar y quitar». */
     data class Forget(val repo: RepoKey) : Mutation
 

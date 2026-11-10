@@ -192,6 +192,7 @@ internal class TaskStore(private val db: TaskDb) {
                     is Mutation.Reprioritize -> rows += reprioritize(config, mutation, deltas)
                     is Mutation.Backfill -> rows += backfill(config, mutation.states)
                     is Mutation.Forget -> rows += forget(mutation.repo, deltas)
+                    is Mutation.Unpark -> rows += unpark(config, deltas)
                     is Mutation.Place -> rows += place(mutation)
                     is Mutation.SeedOrder -> rows += seedOrder(mutation.state)
                     is Mutation.Renormalize -> {
@@ -875,7 +876,11 @@ internal class TaskStore(private val db: TaskDb) {
                 config.priority(PriorityId(orig))?.let { priorityId = it.id; extra -= TaskReducer.ORIG_PRIORITY }
             }
             if (stateId == task.stateId && priorityId == task.priorityId) continue
-            upsert(task.copy(stateId = stateId, priorityId = priorityId, extra = extra), config, deltas)
+            var back = task.copy(stateId = stateId, priorityId = priorityId, extra = extra)
+            // Una nota que pasó por una versión anterior fue tarea un rato y pudo coger
+            // vencimiento o completarse: al volver a ser nota lo pierde (3.0.0).
+            if (back.isNote) back = back.copy(dueDate = null, completedAt = null)
+            upsert(back, config, deltas)
             rows++
         }
         return rows
