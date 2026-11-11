@@ -59,19 +59,21 @@ por escenario en los tres sistemas. Los techos son los presupuestos de cada fase
 EDT, 50 ms para editar, 150 MB de heap— y no cifras de un portátil, así que un runner más
 lento no los rompe sin que algo haya empeorado. Deja las cifras de cada noche en un CSV.
 
-## Preparar la 2.34.0 para Marketplace
+## Preparar la 3.0.0 para Marketplace
 
-El paquete publicable es `build/distributions/tasklane-2.34.0.zip`. Generarlo con la
-plataforma mínima, no con la ruta de un IDE local, para incluir las opciones de búsqueda:
+El paquete publicable es `build/distributions/tasklane-3.0.0.zip`. Generarlo con la
+plataforma mínima, no con la ruta de un IDE local, para incluir las opciones de búsqueda.
+Con la 2026.1.5 ya en la caché de Gradle, `--offline` evita cualquier descarga:
 
 ```bash
-./gradlew test verifyPluginProjectConfiguration buildPlugin verifyPlugin -PlocalIdePath= --no-configuration-cache
+./gradlew clean test verifyPluginProjectConfiguration buildPlugin -PlocalIdePath= --offline --no-configuration-cache --no-build-cache
 ```
 
-Comprobar que el descriptor del ZIP y las notas indican `2.34.0`, que se incluye el índice
+Comprobar que el descriptor del ZIP y las notas indican `3.0.0`, que se incluye el índice
 de opciones y que el verificador no informa incompatibilidades con los IDEs seleccionados.
-Las pruebas unitarias no sustituyen la comprobación real del autocompletado en el diálogo del IDE.
-El informe de esta preparación está en [`release-2.34.0.md`](release-2.34.0.md) y distingue
+Las pruebas unitarias no sustituyen la comprobación en el IDE de la vista de notas, el
+diálogo de nota y revelar una nota desde *Search Everywhere*.
+El informe de esta preparación está en [`release-3.0.0.md`](release-3.0.0.md) y distingue
 los resultados observados de los pendientes.
 
 La firma utiliza la configuración existente, si se proporcionan las credenciales de firma.

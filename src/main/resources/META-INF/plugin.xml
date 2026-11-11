@@ -91,6 +91,22 @@
                 UI thread. With 100,000 tasks a project opens its list in about 9&nbsp;ms.</li>
         </ul>
 
+        <h3>Notes</h3>
+        <ul>
+            <li><b>Notes for what is not work to do</b>: why something is the way it is, a gotcha,
+                how to get somewhere in the code. A note has the Markdown body, tags, code
+                anchors, screenshots, checklists, bookmark, manual order, search and Undo of a
+                task, but <b>no state, priority or due date</b>: no checkbox, nothing to
+                complete.</li>
+            <li><b>Their own view</b>: the first icon in the window header switches between tasks
+                and notes, and the window remembers which one you had open. Group notes by date
+                or tag, or keep them in the order you drag them into.</li>
+            <li><b>Create them</b> from their list, with <code>&#8984;&#8997;R</code> while the
+                window shows notes, or with <i>Quick Add Note</i> from anywhere (bind it in the
+                Keymap). Search Everywhere finds notes too, and a note's code anchor is marked in
+                grey in the editor gutter.</li>
+        </ul>
+
         <h3>The board</h3>
         <ul>
             <li><b>Every state side by side</b>, in an editor tab: <i>Open Board</i> in the tool
@@ -239,6 +255,9 @@
                 leaves pending instead of writing <code>// TODO</code> &mdash; with screenshots or
                 diagrams attached &mdash;, tick checklist items as it goes and complete the task
                 when it is done.</li>
+            <li><b>Notes too</b>: <code>tasklane_list_notes</code> and
+                <code>tasklane_create_note</code> let an agent read and leave notes about the code
+                &mdash; a decision, a gotcha &mdash; separate from the work it leaves pending.</li>
             <li><b>No delete tool</b>, on purpose: deleting stays with you and its Undo. Nothing
                 is loaded unless the MCP Server plugin is enabled, and Tasklane opens no port of
                 its own.</li>
