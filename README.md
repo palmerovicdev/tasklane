@@ -149,6 +149,13 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
 - A reminder for what's due today or overdue in the repository you're in, at most once a
   day for each task.
 
+### Notes next to your tasks
+
+Not everything worth writing down is work to do. **Notes** (3.0.0) live in their own view of
+the Tasklane window, one click away from your tasks: Markdown, tags, code anchors,
+screenshots and checklists like a task, but **no state, priority or due date**. Agents get
+`tasklane_list_notes` and `tasklane_create_note` over MCP.
+
 ### And also
 
 - **Export** a state, a date group (as a ready-to-paste daily report) or the selection to

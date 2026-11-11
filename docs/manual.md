@@ -408,6 +408,32 @@ la configuración. En cuanto se marca o se desmarca una casilla, la elección es
 hizo, y un estado nuevo no sale hasta marcarlo. Es de cada uno y va a `workspace.xml`, como
 el aviso de vencimientos.
 
+## Notas
+
+Desde la `3.0.0` Tasklane guarda también **notas**: lo que vale la pena recordar del código
+y no es trabajo pendiente —por qué algo está así, una trampa, cómo se llega a un sitio—.
+Funcionan como las tareas, pero **no tienen estados**: ni casilla, ni prioridad, ni
+vencimiento, ni se completan.
+
+| | |
+|---|---|
+| Dónde están | En su propia vista de la ventana: el icono de la hoja con renglones, el primero de la cabecera, cambia entre **tareas y notas**. La ventana recuerda en cuál estabas. Con atajo propio si se le pone uno en el Keymap a *Notes* (`Tasklane.ToggleNotes`) |
+| Crear | El `+` de la barra o `⌘N` en la lista de notas; `⌘⌥R` crea una nota cuando la ventana está en las notas; *Quick Add Note* (`Tasklane.QuickAddNote`, en *Tools* y asignable en el Keymap) la crea desde cualquier sitio. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
+| Lo que tienen | Lo mismo que una tarea menos lo de su estado: texto Markdown con su título, etiquetas (`#tag` también en el texto), anclas de código, capturas, casillas, marcador y orden a mano arrastrando por el asa. `⌘Z` las deshace igual |
+| El diálogo | El de las tareas, sin la fila de estado, prioridad y vencimiento. Ahí `!!!` o `@done` son texto: los triggers no actúan en una nota |
+| Agrupar | Sin grupos, por fecha o por etiqueta, y a mano o automático, en el mismo desplegable. De fábrica, a mano. Se guarda en `tasklane.xml` como la agrupación de un estado |
+| Buscar | El buscador de la vista de notas busca en las notas. *Search Everywhere* (`⇧⇧`) las encuentra junto a las tareas, con el icono de notas, y elegir una abre la vista de notas con ella seleccionada |
+| En el editor | Un ancla de una nota se marca en el margen **en gris**: la de una tarea lleva el color de su prioridad |
+
+**Dónde se guardan.** En la misma base que las tareas, como filas de un estado reservado
+(`n-note`) que no sale en los ajustes ni se puede borrar. Por eso la copia diaria, la
+reparación de la base, la exportación `.zip`, *Export and Remove* y la limpieza de imágenes
+las cubren igual que a las tareas, también en versiones anteriores del plugin. Si un
+proyecto se abre con una versión anterior a la `3.0.0`, ésta no sabe qué es una nota: no la
+enseña y, al pasar por los ajustes, la aparca en el estado por defecto como hace con
+cualquier estado que no conoce. No se pierde nada: al volver a la `3.0.0`, al arrancar,
+vuelve a ser nota (sin el vencimiento que hubiera cogido entretanto).
+
 ## El tablero
 
 *Open Board* —en la barra de la ventana y en *Tools*— abre **los estados en columnas, lado a
@@ -676,6 +702,13 @@ servidor.
 | `tasklane_update_task` | Cambia sólo lo que se le pasa; `dueDate: "none"` quita el vencimiento, e `images` **añade** capturas al final del cuerpo |
 | `tasklane_complete_task` | La lleva al estado cerrado. Repetirla no la reabre |
 | `tasklane_set_checklist_item` | Marca o desmarca la casilla N. Repetirla no la alterna |
+| `tasklane_list_notes` | Las [notas](#notas) (3.0.0): sin consulta, en el orden de su lista; con consulta, las que casan. `tasklane_list_tasks` no las devuelve |
+| `tasklane_create_note` | Crea una nota, con etiquetas, anclas y capturas como `tasklane_create_task`, sin estado, prioridad ni vencimiento |
+
+Una nota se lee, se edita y se marca con las mismas `tasklane_get_task`,
+`tasklane_update_task` y `tasklane_set_checklist_item`, y su resumen lleva `"kind": "note"` en
+vez de estado y prioridad. Pedirle a una nota un estado, una prioridad o un vencimiento, o
+completarla, es un error que lo dice.
 
 Detalles que importan:
 

@@ -595,3 +595,16 @@ bloquear automáticamente. En MCP, devolver los identificadores candidatos antes
 crear para que el agente pueda leerlos. Reutilizar el índice de anclas y mantener la
 consulta fuera del hilo de interfaz permite que siga sirviendo con listas grandes.
 No es P11, que duplica una tarea deliberadamente: ésta evita duplicados accidentales.
+
+## Pedido el 2026-11-09
+
+### P41 · Notas: tareas sin estado en su propia vista ✅ 3.0.0
+
+Pedido tal cual: «un sistema de notas en tasklane, que funcione como mismo funcionan los
+todos pero en este caso van para otro lugar … y no tienen estados». Notas con Markdown,
+etiquetas, anclas, capturas, casillas, marcador, orden a mano y búsqueda, sin estado,
+prioridad ni vencimiento, en una vista propia de la ventana (*Tasks | Notes* en la
+cabecera). Guardadas como filas del estado reservado `n-note`, sin cambio de esquema, para
+que copia, reparación, exportación y limpieza de imágenes las cubran también en versiones
+anteriores. MCP: `tasklane_list_notes` y `tasklane_create_note`. Ver
+`odd/tasks/notes.md`.

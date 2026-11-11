@@ -10,6 +10,32 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [3.0.0]
+
+### Añadido
+- **Notas:** lo que vale la pena recordar del código y no es trabajo pendiente. Funcionan como
+  las tareas —Markdown, etiquetas, anclas de código, capturas, casillas, marcador, orden a mano,
+  búsqueda y `⌘Z`— pero **sin estados**: ni casilla, ni prioridad, ni vencimiento.
+- **Su propia vista** en la ventana de Tasklane: el primer icono de la cabecera cambia entre
+  tareas y notas, y la ventana recuerda en cuál estabas. Se agrupan sin grupos, por fecha o por
+  etiqueta, y de fábrica van a mano.
+- **Crear notas** con el `+` o `⌘N` de su lista, con `⌘⌥R` cuando la ventana está en las notas, y
+  con *Quick Add Note* desde cualquier sitio (asignable en el Keymap). Pegar o soltar en la lista
+  de notas crea notas.
+- **Search Everywhere** encuentra las notas con su icono y abre la vista de notas. Un ancla de
+  una nota se marca en el margen del editor en gris.
+- **MCP:** `tasklane_list_notes` y `tasklane_create_note`. `tasklane_list_tasks` ya no devuelve
+  notas; pedirle a una nota estado, prioridad o vencimiento, o completarla, es un error.
+
+### Compatibilidad
+- Las notas se guardan en la misma base, como filas de un estado reservado: **no cambia el
+  esquema** y la copia diaria, la reparación, la exportación `.zip`, *Export and Remove* y la
+  limpieza de imágenes las cubren. Una versión anterior no las enseña y, al pasar por sus
+  ajustes, las aparca en el estado por defecto sin perder nada; al volver a la `3.0.0` vuelven
+  a ser notas al arrancar.
+- `tasklane.xml` gana dos atributos opcionales, `noteGrouping` y `noteManualOrder`, que sólo se
+  escriben si se cambian. Una versión anterior los ignora.
+
 ## [2.34.0]
 
 ### Añadido

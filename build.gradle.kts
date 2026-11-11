@@ -131,6 +131,19 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>3.0.0 &mdash; notes</h3>
+            <ul>
+              <li><b>Notes</b>: things worth remembering about the code that are not work to do.
+                  Markdown, tags, code anchors, screenshots, checklists, bookmarks, manual order,
+                  search and Undo, like tasks, but with <b>no state, priority or due date</b>.</li>
+              <li>Their own view in the Tasklane window: the first header icon switches between
+                  tasks and notes. Group them by date or tag, or keep them in manual order.</li>
+              <li>Create notes from their list, with Cmd+Alt+R while the window shows notes, or
+                  with <b>Quick Add Note</b> from anywhere. Search Everywhere finds them too.</li>
+              <li>MCP: <code>tasklane_list_notes</code> and <code>tasklane_create_note</code>.</li>
+              <li>No database schema change: backups, repair, .zip export and Export and Remove
+                  cover notes. Older versions keep them as tasks and lose nothing.</li>
+            </ul>
             <h3>2.34.0 &mdash; tag suggestions while you write</h3>
             <ul>
               <li>Type <code>#</code> in the task text to see the active repository's existing
