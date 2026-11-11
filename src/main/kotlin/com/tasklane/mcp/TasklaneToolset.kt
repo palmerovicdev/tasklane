@@ -67,11 +67,30 @@ class TasklaneToolset : McpToolset {
         limit: Int = 30,
     ): String = tools { list(repository, state, query, includeClosed, limit) }
 
+    @McpTool(name = "tasklane_list_notes", title = "List Tasklane notes")
+    @McpToolHints(readOnlyHint = McpToolHintValue.TRUE)
+    @McpDescription(
+        """
+        |Lists the developer's Tasklane notes: things to remember about the code that are not
+        |work to do, so they have no state, priority or due date. Without a query, returns them in
+        |the order the developer sees them; with a query, the best matches. Each note comes as a
+        |summary; call tasklane_get_task with its id to read the full body.
+        """,
+    )
+    suspend fun listNotes(
+        @McpDescription("Free text and operators, as in Tasklane's search box: #tag file:Auth.kt has:code has:image is:bookmarked. Empty to list without searching.")
+        query: String? = null,
+        @McpDescription("Repository name or path. Empty for the one active in the Tasklane window, \"all\" for every repository.")
+        repository: String? = null,
+        @McpDescription("Maximum number of notes, 1-200.")
+        limit: Int = 30,
+    ): String = tools { listNotes(repository, query, limit) }
+
     @McpTool(name = "tasklane_get_task", title = "Get a Tasklane task")
     @McpToolHints(readOnlyHint = McpToolHintValue.TRUE)
     @McpDescription(
         """
-        |Returns one Tasklane task in full: its Markdown body (the first line is the title), state,
+        |Returns one Tasklane task or note in full: its Markdown body (the first line is the title), state,
         |priority, tags, due date, links, numbered checklist items, and the code locations it is
         |anchored to. Code locations give the line where the anchored code is now, which may differ
         |from where it was anchored, and "endLine" when they cover a block of lines; "missing": true
@@ -114,11 +133,35 @@ class TasklaneToolset : McpToolset {
         images: List<String>? = null,
     ): String = tools { create(body, repository, state, priority, tags, dueDate, code, images) }
 
+    @McpTool(name = "tasklane_create_note", title = "Create a Tasklane note")
+    @McpToolHints(readOnlyHint = McpToolHintValue.FALSE, destructiveHint = McpToolHintValue.FALSE)
+    @McpDescription(
+        """
+        |Adds a note to the developer's Tasklane notes. Use it for something worth remembering that
+        |is not work to do (a decision, a gotcha, how something works); for pending work, create a
+        |task instead. The body is Markdown; its first line is the title. Anchor it to the code it
+        |is about with "code", and attach screenshots or diagrams with "images". Returns the note.
+        """,
+    )
+    suspend fun createNote(
+        @McpDescription("Markdown body. The first line is the title.")
+        body: String,
+        @McpDescription("Repository name or path. Empty for the one active in the Tasklane window.")
+        repository: String? = null,
+        @McpDescription("Tags, without #.")
+        tags: List<String>? = null,
+        @McpDescription("Code locations as path:line or path:line-endLine for a block, relative to the project root, e.g. src/main/kotlin/Auth.kt:42 or src/main/kotlin/Auth.kt:42-58.")
+        code: List<String>? = null,
+        @McpDescription("Image files to attach: absolute paths or relative to the project root. PNG, JPEG, GIF or BMP. They are added at the end of the body.")
+        images: List<String>? = null,
+    ): String = tools { createNote(body, repository, tags, code, images) }
+
     @McpTool(name = "tasklane_update_task", title = "Update a Tasklane task")
     @McpToolHints(readOnlyHint = McpToolHintValue.FALSE, destructiveHint = McpToolHintValue.FALSE)
     @McpDescription(
         """
-        |Changes a Tasklane task. Only the fields you pass change. Passing "body" replaces the whole
+        |Changes a Tasklane task or note. Only the fields you pass change. Notes have no state,
+        |priority or due date, so passing those for a note is an error. Passing "body" replaces the whole
         |Markdown body, so read the task first and keep what should stay, including its
         |![](tasklane:<id>) image references. Moving it to a closed state closes it; to reopen, move
         |it to an open one. Returns the updated task.

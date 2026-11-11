@@ -13,6 +13,7 @@ import com.tasklane.domain.model.Task
 import com.tasklane.service.SearchService
 import com.tasklane.service.TaskService
 import com.tasklane.ui.common.PriorityDot
+import com.tasklane.ui.common.TasklaneIcons
 import javax.swing.JList
 import javax.swing.ListCellRenderer
 
@@ -80,7 +81,8 @@ internal class TaskSearchContributor(private val project: Project) : SearchEvery
             val task = value ?: return
             val snapshot = TaskService.getInstance(project).snapshot.value
             val config = snapshot.config
-            icon = PriorityDot.menu(config.priorityOrDefault(task.priorityId))
+            // Una nota (3.0.0) no tiene prioridad: su icono es el de las notas.
+            icon = if (task.isNote) TasklaneIcons.Notes else PriorityDot.menu(config.priorityOrDefault(task.priorityId))
             val done = task.completedAt != null
             append(
                 task.title,

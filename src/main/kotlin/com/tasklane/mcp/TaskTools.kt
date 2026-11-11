@@ -13,6 +13,7 @@ import com.tasklane.domain.model.RepoKey
 import com.tasklane.domain.model.RepositoryRef
 import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.query.QueryParser
 import com.tasklane.domain.text.TextNormalizer
 import com.tasklane.search.SearchScope
@@ -85,7 +86,8 @@ internal class TaskTools(private val project: Project) {
             if (stateFilter != null) parsed = parsed.copy(states = parsed.states + TextNormalizer.normalize(stateFilter.name))
             if (!includeClosed && !parsed.mentionsClosed(config) && stateFilter?.terminal != true) parsed = parsed.copy(done = false)
             val scope = repo?.let { SearchScope.Repo(it.key) } ?: SearchScope.All
-            val found = SearchService.getInstance(project).find(parsed, scope)
+            // Las notas (3.0.0) tienen su herramienta: aquí sólo tareas.
+            val found = SearchService.getInstance(project).find(parsed, scope).filterNot { it.isNote }
             return ToolJson.write(
                 buildMap<String, Any?> {
                     put("query", query)
@@ -117,6 +119,69 @@ internal class TaskTools(private val project: Project) {
                 },
             ),
         )
+    }
+
+    /**
+     * Las notas (3.0.0) del repositorio: sin [query], en el orden de su lista; con ella, los
+     * aciertos de la búsqueda que son notas.
+     */
+    fun listNotes(repository: String?, query: String?, limit: Int): String {
+        val max = limit.coerceIn(1, MAX_LIMIT)
+        val all = repository?.trim().equals(ALL, ignoreCase = true)
+        val repo = if (all) null else ToolNames.repository(snapshot.repositories, snapshot.activeRepo, repository)
+
+        if (!query.isNullOrBlank()) {
+            val scope = repo?.let { SearchScope.Repo(it.key) } ?: SearchScope.All
+            val found = SearchService.getInstance(project).find(QueryParser.parse(query), scope).filter { it.isNote }
+            return ToolJson.write(
+                buildMap<String, Any?> {
+                    put("query", query)
+                    put("repository", repo?.displayName ?: ALL)
+                    put("matches", found.size)
+                    put("notes", found.take(max).map(views::summary))
+                    if (found.size > max) put("more", found.size - max)
+                },
+            )
+        }
+
+        val repos = repo?.let(::listOf) ?: snapshot.repositories
+        return ToolJson.write(
+            mapOf(
+                "repositories" to repos.map { r ->
+                    val (items, total) = tasks.listed(r.key, TasklaneConfig.NOTE, max, now)
+                    buildMap<String, Any?> {
+                        put("repository", r.displayName)
+                        put("total", total)
+                        put("notes", items.map(views::summary))
+                        if (total > items.size) put("more", total - items.size)
+                    }
+                },
+            ),
+        )
+    }
+
+    /** Una nota nueva (3.0.0): como [create], sin estado, prioridad ni vencimiento. */
+    fun createNote(
+        body: String,
+        repository: String?,
+        tags: List<String>?,
+        code: List<String>?,
+        images: List<String>?,
+    ): String {
+        if (body.isBlank()) throw ToolError("The note body is empty. Its first line is the title.")
+        val repo = ToolNames.repository(snapshot.repositories, snapshot.activeRepo, repository)
+        writable(repo.key)
+        val id = TaskId.random()
+        val command = TaskCommand.Create(
+            repo = repo.key,
+            body = body,
+            stateId = TasklaneConfig.NOTE,
+            tags = tags.orEmpty(),
+            anchors = code.orEmpty().filter(String::isNotBlank).map(::anchorOf),
+            id = id,
+        )
+        write(command.copy(body = ToolImages.append(body, attach(repo.key, images))))
+        return saved(id)
     }
 
     fun get(id: String): String {
@@ -171,6 +236,10 @@ internal class TaskTools(private val project: Project) {
         val task = find(id)
         writable(task.repo)
         if (body != null && body.isBlank()) throw ToolError("The task body can't be empty. Its first line is the title.")
+        // Callar que no se aplica sería mentirle al agente: lo pidió y no pasó.
+        if (task.isNote && (!state.isNullOrBlank() || !priority.isNullOrBlank() || due != null)) {
+            throw ToolError("$id is a note: notes have no state, priority or due date.")
+        }
         val command = TaskCommand.UpdateTask(
             repo = task.repo,
             id = task.id,
@@ -194,6 +263,7 @@ internal class TaskTools(private val project: Project) {
     fun complete(id: String): String {
         val task = find(id)
         writable(task.repo)
+        if (task.isNote) throw ToolError("$id is a note: notes have no state, so they can't be completed.")
         val closed = config.states.firstOrNull { it.terminal }
             ?: throw ToolError("No state is marked as closed in Tasklane's settings.")
         if (!config.stateOrDefault(task.stateId).terminal) write(TaskCommand.ChangeState(task.repo, task.id, closed.id))

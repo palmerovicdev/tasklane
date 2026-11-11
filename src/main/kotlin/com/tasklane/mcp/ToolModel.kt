@@ -172,8 +172,13 @@ internal class TaskViews(
     fun summary(task: Task): Map<String, Any?> = buildMap<String, Any?> {
         put("id", task.id.value)
         put("title", task.title)
-        put("state", config.stateOrDefault(task.stateId).name)
-        put("priority", config.priorityOrDefault(task.priorityId).name)
+        // Una nota (3.0.0) no tiene estado ni prioridad: lo que la distingue es que es nota.
+        if (task.isNote) {
+            put("kind", "note")
+        } else {
+            put("state", config.stateOrDefault(task.stateId).name)
+            put("priority", config.priorityOrDefault(task.priorityId).name)
+        }
         put("repository", repoName(task.repo))
         if (task.completedAt != null) put("closed", true)
         if (task.bookmarked) put("bookmarked", true)
