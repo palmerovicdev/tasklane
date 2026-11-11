@@ -47,10 +47,14 @@ internal class QuickAddAction : DumbAwareAction() {
     }
 
     companion object {
-        /** Si la ventana de Tasklane de [project] está enseñando las notas. */
-        fun showingNotes(project: Project): Boolean = TasklaneWindow.of(
-            ToolWindowManager.getInstance(project).getToolWindow(TasklanePanel.TOOL_WINDOW_ID),
-        )?.showingNotes == true
+        /**
+         * Si la ventana de Tasklane de [project] está **a la vista** y enseñando las notas. Con
+         * la ventana cerrada no se ve qué estaba mirando, y `⌘⌥R` crea una tarea.
+         */
+        fun showingNotes(project: Project): Boolean {
+            val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TasklanePanel.TOOL_WINDOW_ID)
+            return toolWindow?.isVisible == true && TasklaneWindow.of(toolWindow)?.showingNotes == true
+        }
 
         // Both entry points run on the EDT. Keep a held system key from nesting modal editors.
         private val editing = mutableSetOf<Project>()

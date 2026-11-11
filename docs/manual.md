@@ -418,7 +418,7 @@ vencimiento, ni se completan.
 | | |
 |---|---|
 | Dónde están | En su propia vista de la ventana: el icono de la hoja con renglones, el primero de la cabecera, cambia entre **tareas y notas**. La ventana recuerda en cuál estabas. Con atajo propio si se le pone uno en el Keymap a *Notes* (`Tasklane.ToggleNotes`) |
-| Crear | El `+` de la barra o `⌘N` en la lista de notas; `⌘⌥R` crea una nota cuando la ventana está en las notas; *Quick Add Note* (`Tasklane.QuickAddNote`, en *Tools* y asignable en el Keymap) la crea desde cualquier sitio. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
+| Crear | El `+` de la barra o `⌘N` en la lista de notas; `⌘⌥R` crea una nota cuando la ventana está abierta en las notas; *Quick Add Note* (`Tasklane.QuickAddNote`, en *Tools* y asignable en el Keymap) la crea desde cualquier sitio. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
 | Lo que tienen | Lo mismo que una tarea menos lo de su estado: texto Markdown con su título, etiquetas (`#tag` también en el texto), anclas de código, capturas, casillas, marcador y orden a mano arrastrando por el asa. `⌘Z` las deshace igual |
 | El diálogo | El de las tareas, sin la fila de estado, prioridad y vencimiento. Ahí `!!!` o `@done` son texto: los triggers no actúan en una nota |
 | Agrupar | Sin grupos, por fecha o por etiqueta, y a mano o automático, en el mismo desplegable. De fábrica, a mano. Se guarda en `tasklane.xml` como la agrupación de un estado |

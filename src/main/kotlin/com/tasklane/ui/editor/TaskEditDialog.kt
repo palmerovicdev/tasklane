@@ -83,7 +83,13 @@ import javax.swing.SwingUtilities
  */
 internal class TaskEditDialog(
     private val project: Project,
-    config: TasklaneConfig,
+    /**
+     * La del proyecto. Con otro nombre que la propiedad [config] a propósito: en Kotlin un
+     * parámetro del constructor tapa a la propiedad del mismo nombre dentro de los
+     * inicializadores, y las pastillas de los triggers recibían ésta, con los triggers
+     * encendidos, también en una nota.
+     */
+    projectConfig: TasklaneConfig,
     repo: RepoKey,
     initialBody: String = "",
     initialState: StateId? = null,
@@ -106,7 +112,8 @@ internal class TaskEditDialog(
      */
     val isNote: Boolean = initialState == TasklaneConfig.NOTE
 
-    private val config: TasklaneConfig = if (isNote) config.copy(triggersEnabled = false) else config
+    private val config: TasklaneConfig =
+        if (isNote) projectConfig.copy(triggersEnabled = false) else projectConfig
 
     /**
      * La etiqueta que el cuerpo ya traía escrita al final, si traía una: ésa es texto de la

@@ -412,6 +412,7 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
 
     private fun currentConfig(): TasklaneConfig =
         buildConfig(
+            configService.config.value,
             statesTable.rows,
             prioritiesTable.rows,
             triggersCheckBox.isSelected,
