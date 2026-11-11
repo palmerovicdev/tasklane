@@ -1,6 +1,7 @@
 package com.tasklane.ui.toolwindow
 
 import com.intellij.openapi.Disposable
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -12,6 +13,7 @@ import com.tasklane.data.config.TasklaneWorkspaceService
 import com.tasklane.domain.model.RepositoryRef
 import com.tasklane.domain.model.StateId
 import com.tasklane.domain.model.TaskState
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.TaskService
 import com.tasklane.service.ViewService
 import com.tasklane.ui.common.noStatesPanel
@@ -46,6 +48,11 @@ import javax.swing.JPanel
  * **Sólo los estados que se hayan dejado en la ventana** en la tabla de estados de los
  * ajustes (2.17.1), que de fábrica son todos. Quitar uno le quita su pestaña, y con ella su
  * panel; volver a ponerlo lo crea de nuevo.
+ *
+ * **Las notas (3.0.0) son una tarjeta más**, la de [NOTES_CARD]: un [TasklanePanel] sobre
+ * el estado reservado `TasklaneConfig.NOTE`. No son una pestaña de la fila de estados ni
+ * un segundo `Content` —eso es lo que se quitó en la 0.6.1—: se entra y se sale con un
+ * solo icono en la cabecera, `Tasklane.ToggleNotes`, que también va en el Keymap.
  */
 internal class TasklaneWindow(
     private val project: Project,
@@ -64,15 +71,29 @@ internal class TasklaneWindow(
 
     private var selected: StateId? = null
 
+    /** La lista de notas. Vive siempre: cambiar de vista no la reconstruye. */
+    private val notes: TasklanePanel
+
+    /** Si se están viendo las notas y no las tareas. Se recuerda al cerrar el proyecto. */
+    var showingNotes: Boolean = false
+        private set
+
     init {
         val service = TaskService.getInstance(project)
+        // Se lee antes de nada: `sync` y `select` vuelven a las tareas y lo sobrescriben.
+        val wasShowingNotes = workspace.showingNotes
 
         // Primera pasada síncrona: `createToolWindowContent` ya está en el EDT y así
         // la ventana nunca llega a pintarse vacía.
         val first = service.snapshot.value
         sync(inWindow(first.config.states, view.windowHidden.value))
+        notes = TasklanePanel(project, TasklaneConfig.NOTE, onSelectState = { select(it) }).also { panel ->
+            Disposer.register(this, panel)
+            root.add(panel, NOTES_CARD)
+        }
         // El estado que estaba abierto la última vez. Si ya no existe, el primero.
         select(workspace.selectedState?.let(::StateId), focus = false)
+        if (wasShowingNotes) showNotes(true, focus = false)
         syncTitle(first.repositories)
 
         val content = ContentFactory.getInstance().createContent(root, "", false)
@@ -85,7 +106,10 @@ internal class TasklaneWindow(
 
         // La cabecera se instala una sola vez: el selector se esconde solo mientras
         // haya un único repositorio, y reinstalar las acciones haría parpadear todo.
-        toolWindow.setTitleActions(listOf(RepoSelectorAction(project), ViewFilterAction(project)))
+        // El interruptor de notas va el primero: es el único que siempre se ve, y así no
+        // cambia de sitio cuando el selector de repositorio aparece o se va.
+        val toggleNotes = ActionManager.getInstance().getAction(TOGGLE_NOTES)
+        toolWindow.setTitleActions(listOfNotNull(toggleNotes, RepoSelectorAction(project), ViewFilterAction(project)))
 
         scope.launch {
             combine(service.snapshot.map { it.config.states }, view.windowHidden, ::inWindow)
@@ -140,8 +164,12 @@ internal class TasklaneWindow(
             }
         }
 
-        // 3. Si el estado visible desapareció, el primero que quede.
-        if (selected == null || selected !in panels) select(states.firstOrNull()?.id, focus = false)
+        // 3. Si el estado visible desapareció, el primero que quede. Con las notas a la
+        //    vista sólo se apunta: la tarjeta que se ve sigue siendo la de notas.
+        if (selected == null || selected !in panels) {
+            if (showingNotes) selected = states.firstOrNull()?.id
+            else select(states.firstOrNull()?.id, focus = false)
+        }
         root.revalidate()
         root.repaint()
     }
@@ -152,6 +180,15 @@ internal class TasklaneWindow(
      * foco al arrancar el IDE es de las cosas que más molestan de un plugin.
      */
     fun select(id: StateId?, focus: Boolean = true) {
+        // La lista de notas pide su propio «estado» al revelar una nota (desde Search
+        // Everywhere o una marca del editor): eso es ir a las notas.
+        if (id == TasklaneConfig.NOTE) {
+            showNotes(true, focus)
+            return
+        }
+        // Pedir un estado es volver a las tareas: desde la barra de estado, desde una marca
+        // del editor o con `⌥←/→`.
+        setShowingNotes(false)
         val target = id?.takeIf { it in panels } ?: panels.keys.firstOrNull()
         if (target == null) {
             selected = null
@@ -164,6 +201,25 @@ internal class TasklaneWindow(
         if (focus) panels[target]?.focusTree()
     }
 
+    /**
+     * Enseña las notas, o vuelve al estado que se estaba viendo. Es lo que hace el icono de
+     * la cabecera y `Tasklane.ToggleNotes`.
+     */
+    fun showNotes(on: Boolean, focus: Boolean = true) {
+        if (!on) {
+            select(selected, focus)
+            return
+        }
+        setShowingNotes(true)
+        cards.show(root, NOTES_CARD)
+        if (focus) notes.focusTree()
+    }
+
+    private fun setShowingNotes(on: Boolean) {
+        showingNotes = on
+        workspace.showingNotes = on
+    }
+
     override fun dispose() {
         scope.cancel()
         panels.clear()
@@ -174,5 +230,14 @@ internal class TasklaneWindow(
 
         /** La tarjeta de «no hay estados». Ningún `StateId` puede llamarse así: todos llevan prefijo. */
         private const val EMPTY = "tasklane.noStates"
+
+        /** La tarjeta de las notas. Tampoco puede chocar con un `StateId`, por lo mismo. */
+        private const val NOTES_CARD = "tasklane.notes"
+
+        private const val TOGGLE_NOTES = "Tasklane.ToggleNotes"
+
+        /** La ventana que vive en [toolWindow], si ya se construyó. Ver `ToggleNotesAction`. */
+        fun of(toolWindow: ToolWindow?): TasklaneWindow? =
+            toolWindow?.contentManager?.contents?.firstNotNullOfOrNull { it.getUserData(KEY) }
     }
 }

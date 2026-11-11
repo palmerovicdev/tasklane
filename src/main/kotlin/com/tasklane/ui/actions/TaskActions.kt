@@ -34,13 +34,29 @@ internal abstract class PanelAction : DumbAwareAction() {
 
     protected fun panelOf(e: AnActionEvent): TasklanePanel? = TasklaneDataKeys.PANEL.getData(e.dataContext)
 
+    /**
+     * El panel, salvo el de notas (3.0.0): lo usan las acciones que sólo tienen sentido en
+     * una tarea —completar, estado, prioridad, vencimiento, encargar a un agente—, que así
+     * se apagan también por su atajo de teclado en la lista de notas.
+     */
+    protected fun tasksPanelOf(e: AnActionEvent): TasklanePanel? = panelOf(e)?.takeUnless { it.isNotes }
+
     /** EDT porque `update` mira la selección del árbol, que es estado de Swing. */
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
 }
 
 internal class NewTaskAction : PanelAction() {
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = panelOf(e)?.isEditable() == true
+        val panel = panelOf(e)
+        e.presentation.isEnabled = panel?.isEditable() == true
+        // En la lista de notas (3.0.0) crea una nota, y lo dice.
+        if (panel?.isNotes == true) {
+            e.presentation.text = TasklaneBundle.message("action.Tasklane.NewNote.text")
+            e.presentation.description = TasklaneBundle.message("action.Tasklane.NewNote.description")
+        } else {
+            e.presentation.text = templatePresentation.text
+            e.presentation.description = templatePresentation.description
+        }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -83,12 +99,12 @@ internal class DeleteTaskAction : PanelAction() {
 
 internal class ToggleCompleteAction : PanelAction() {
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel?.isSelectionEditable() == true
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.toggleSelected()
+        tasksPanelOf(e)?.toggleSelected()
     }
 }
 
@@ -113,7 +129,9 @@ internal abstract class GroupByAction(private val target: Grouping) : DumbAwareT
 
     override fun update(e: AnActionEvent) {
         super.update(e)
-        e.presentation.isEnabledAndVisible = TasklaneDataKeys.PANEL.getData(e.dataContext) != null
+        val panel = TasklaneDataKeys.PANEL.getData(e.dataContext)
+        // Una nota no tiene prioridad: agrupar por ella no sale en la lista de notas.
+        e.presentation.isEnabledAndVisible = panel != null && !(panel.isNotes && target == Grouping.BY_PRIORITY)
     }
 
     override fun isSelected(e: AnActionEvent): Boolean =
@@ -204,6 +222,12 @@ private class SelectGroupingAction(private val target: Grouping) :
     ToggleAction(target.label()), DumbAware {
 
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+    override fun update(e: AnActionEvent) {
+        super.update(e)
+        val panel = TasklaneDataKeys.PANEL.getData(e.dataContext)
+        e.presentation.isVisible = !(panel?.isNotes == true && target == Grouping.BY_PRIORITY)
+    }
 
     override fun isSelected(e: AnActionEvent): Boolean =
         TasklaneDataKeys.PANEL.getData(e.dataContext)?.grouping == target

@@ -80,6 +80,13 @@ class TasklaneConfigState {
      */
     @XCollection(propertyElementName = "tags", style = XCollection.Style.v2)
     var tags: MutableList<TagBean> = mutableListOf()
+
+    /** Cómo se parten las notas (3.0.0). Con su valor de fábrica no se escribe. */
+    @Attribute
+    var noteGrouping: String = Grouping.NONE.name
+
+    @Attribute
+    var noteManualOrder: Boolean = true
 }
 
 // ------------------------------------------------------------------ mapeo
@@ -98,8 +105,16 @@ fun TasklaneConfigState.toDomain(): TasklaneConfig? {
     val tagColors = tags
         .filter { it.name.isNotBlank() }
         .associate { it.name to TagColor(parseColor(it.colorLight), parseColor(it.colorDark)) }
-    return TasklaneConfig(states, priorities, triggersEnabled, repoDepth, imageQuotaMegabytes, tagColors)
-        .normalized()
+    return TasklaneConfig(
+        states,
+        priorities,
+        triggersEnabled,
+        repoDepth,
+        imageQuotaMegabytes,
+        tagColors,
+        noteGrouping = enumOrDefault(noteGrouping, Grouping.NONE),
+        noteManualOrder = noteManualOrder,
+    ).normalized()
 }
 
 private fun StateBean.toDomain(index: Int): TaskState? {
@@ -156,6 +171,8 @@ fun TasklaneConfig.toState(): TasklaneConfigState = TasklaneConfigState().also {
     state.triggersEnabled = triggersEnabled
     state.repoDepth = repoDepth
     state.imageQuotaMegabytes = imageQuotaMegabytes
+    state.noteGrouping = noteGrouping.name
+    state.noteManualOrder = noteManualOrder
     // Por nombre y no en el orden en que se eligieron: el diff de un merge tiene que ser el
     // de lo que cambió, no el de una lista que se baraja.
     state.tags = tagColors.entries.sortedBy { it.key }.mapTo(mutableListOf()) { (tag, color) ->

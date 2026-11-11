@@ -1574,4 +1574,38 @@ class TaskTreeRendererTest {
         assertEquals(file.size, copied.size)
         assertEquals("\tdos", copied[1])
     }
+
+    // ---------------------------------------------------------------- notas (3.0.0)
+
+    private fun note(body: String) = task(body, priority = TasklaneConfig.HIGH).copy(stateId = TasklaneConfig.NOTE)
+
+    @Test
+    fun `una nota no tiene casilla`() {
+        val tree = treeWith(note("Idea suelta"))
+        val bounds = painted(tree, 0)
+        val y = bounds.y + bounds.height / 2
+
+        assertFalse("una nota no se completa", renderer.isOnCheckbox(tree, Point(bounds.x + 1, y)))
+    }
+
+    @Test
+    fun `una nota no ensena prioridad`() {
+        val tree = treeWith(note("Idea suelta"))
+
+        val hit = scan(tree, painted(tree, 0)) { renderer.hotspotAt(tree, it) as? TaskTreeRenderer.Hotspot.Priority }
+
+        assertEquals(null, hit)
+    }
+
+    @Test
+    fun `una nota no tiene boton de estado pero si marcador y menu`() {
+        val tree = treeWith(note("Idea suelta"), MIN_WIDTH)
+        renderer.hoveredRow = 0
+
+        val targets = scanAll(tree, painted(tree, 0)) { point -> renderer.targetAt(tree, point) }
+
+        assertFalse("una nota no cambia de estado", TaskTreeRenderer.RowTarget.STATE in targets)
+        assertTrue(TaskTreeRenderer.RowTarget.BOOKMARK in targets)
+        assertTrue(TaskTreeRenderer.RowTarget.MENU in targets)
+    }
 }

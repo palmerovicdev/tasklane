@@ -32,14 +32,14 @@ import com.tasklane.domain.agent.Agent
 internal class HandOffToAgentAction : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isVisible = panel != null && AgentHandOff.agents().isNotEmpty()
         e.presentation.isEnabled = panel?.selectedTasks()?.size == 1
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val task = panelOf(e)?.selectedTasks()?.singleOrNull() ?: return
+        val task = tasksPanelOf(e)?.selectedTasks()?.singleOrNull() ?: return
         val agents = AgentHandOff.agents()
         if (agents.size <= 1) {
             agents.firstOrNull()?.let { AgentHandOff.open(project, task, it) }
@@ -103,12 +103,12 @@ private class HandOffToOneAgentAction(private val agent: Agent) : PanelAction() 
     }
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = panelOf(e)?.selectedTasks()?.size == 1
+        e.presentation.isEnabled = tasksPanelOf(e)?.selectedTasks()?.size == 1
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val task = panelOf(e)?.selectedTasks()?.singleOrNull() ?: return
+        val task = tasksPanelOf(e)?.selectedTasks()?.singleOrNull() ?: return
         AgentHandOff.open(project, task, agent)
     }
 }
@@ -120,14 +120,14 @@ private class HandOffToOneAgentAction(private val agent: Agent) : PanelAction() 
 internal class CopyAgentPromptAction : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isVisible = panel != null
         e.presentation.isEnabled = panel?.selectedTasks()?.size == 1
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val task = panelOf(e)?.selectedTasks()?.singleOrNull() ?: return
+        val task = tasksPanelOf(e)?.selectedTasks()?.singleOrNull() ?: return
         AgentHandOff.copyPrompt(project, task)
     }
 }

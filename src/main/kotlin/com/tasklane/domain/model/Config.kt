@@ -87,7 +87,14 @@ data class TasklaneConfig(
      * escribe ni una línea más en `tasklane.xml`.
      */
     val tagColors: Map<String, TagColor> = emptyMap(),
+    /** Cómo se parten las notas (3.0.0). Por prioridad no: una nota no la tiene. */
+    val noteGrouping: Grouping = Grouping.NONE,
+    /** Si las notas van a mano (3.0.0). De fábrica sí: una nota se coloca, no se fecha. */
+    val noteManualOrder: Boolean = true,
 ) {
+    /** El estado de las notas con lo que el usuario eligió para ellas. Ver [state]. */
+    private val noteState = NOTE_STATE.copy(grouping = noteGrouping, manualOrder = noteManualOrder)
+
     val defaultState: TaskState get() = states.firstOrNull { it.isDefault } ?: states.first()
     val defaultPriority: TaskPriority get() = priorities.firstOrNull { it.isDefault } ?: priorities.first()
 
@@ -96,7 +103,7 @@ data class TasklaneConfig(
      * [states]: es lo que hace que renormalizar no aparque las notas y que lo que una
      * versión anterior aparcó vuelva solo a ser nota (3.0.0).
      */
-    fun state(id: StateId): TaskState? = if (id == NOTE) NOTE_STATE else states.firstOrNull { it.id == id }
+    fun state(id: StateId): TaskState? = if (id == NOTE) noteState else states.firstOrNull { it.id == id }
     fun priority(id: PriorityId): TaskPriority? = priorities.firstOrNull { it.id == id }
 
     /** El color de [tag], si tiene. Lo pregunta cada ficha de cada tarjeta que se pinta. */
@@ -135,6 +142,7 @@ data class TasklaneConfig(
             tagColors = tagColors.entries
                 .associate { (tag, color) -> TagColor.key(tag) to TagColor(color.light and RGB, color.dark and RGB) }
                 .filterKeys(String::isNotEmpty),
+            noteGrouping = if (noteGrouping == Grouping.BY_PRIORITY) Grouping.NONE else noteGrouping,
         )
     }
 

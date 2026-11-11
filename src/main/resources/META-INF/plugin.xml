@@ -635,6 +635,14 @@
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
+        <!-- Notas (3.0.0): el Quick Add de las notas. Sin atajo de fabrica; Cmd+Alt+R ya crea
+             una nota con la ventana en las notas. -->
+        <action id="Tasklane.QuickAddNote"
+                class="com.tasklane.ui.quickadd.QuickAddNoteAction"
+                icon="/icons/notes.svg">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+
         <!-- Crear apuntando al codigo. Vive en el menu contextual del editor, y desde la
              P34 con ⌘⌥⇧R / Ctrl+Alt+Shift+R: pegado a ⌘⌥R porque es la misma accion con el
              sitio puesto (docs/plan-atajos.md). En los keymaps de macOS la tecla es tambien
@@ -666,6 +674,12 @@
                 icon="/icons/board.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+
+        <!-- Notas (3.0.0): el icono de la cabecera de la ventana que cambia entre tareas y
+             notas. Declarada para que se le pueda poner atajo; sin atajo de fabrica. -->
+        <action id="Tasklane.ToggleNotes"
+                class="com.tasklane.ui.actions.ToggleNotesAction"
+                icon="/icons/notes.svg"/>
 
         <!-- Acotadas a la tool window. Sin atajo por defecto a proposito: Enter,
              Delete y ⌘K solo tienen sentido dentro de la pestana, y se instalan alli
@@ -950,6 +964,30 @@
         <group id="Tasklane.BoardColumn">
             <reference ref="Tasklane.NewTask"/>
             <reference ref="Tasklane.Grouping"/>
+        </group>
+
+        <!-- La lista de notas (3.0.0): lo de la de tareas que tiene sentido sin estado. Ni
+             completar, ni estado, ni prioridad, ni vencimiento, ni encargar a un agente. -->
+        <group id="Tasklane.NotesToolbar">
+            <reference ref="Tasklane.NewTask"/>
+            <reference ref="Tasklane.EditTask"/>
+            <reference ref="Tasklane.DeleteTask"/>
+            <separator/>
+            <reference ref="Tasklane.Grouping"/>
+            <reference ref="Tasklane.SearchAllRepos"/>
+            <separator/>
+            <reference ref="Tasklane.Settings"/>
+        </group>
+
+        <group id="Tasklane.NotesContextMenu" popup="true">
+            <reference ref="Tasklane.NewTask"/>
+            <reference ref="Tasklane.EditTask"/>
+            <reference ref="Tasklane.ToggleBookmark"/>
+            <reference ref="Tasklane.Tags"/>
+            <reference ref="Tasklane.MoveUp"/>
+            <reference ref="Tasklane.MoveDown"/>
+            <separator/>
+            <reference ref="Tasklane.DeleteTask"/>
         </group>
 
         <group id="Tasklane.ContextMenu" popup="true">

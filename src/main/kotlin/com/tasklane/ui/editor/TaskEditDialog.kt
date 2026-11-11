@@ -83,7 +83,7 @@ import javax.swing.SwingUtilities
  */
 internal class TaskEditDialog(
     private val project: Project,
-    private val config: TasklaneConfig,
+    config: TasklaneConfig,
     repo: RepoKey,
     initialBody: String = "",
     initialState: StateId? = null,
@@ -100,6 +100,15 @@ internal class TaskEditDialog(
 ) : DialogWrapper(project) {
 
     /**
+     * Si es una nota (3.0.0): se abre sobre `TasklaneConfig.NOTE`. Una nota no tiene estado,
+     * prioridad ni vencimiento, así que el diálogo no los enseña, y escribir `!!!` o `@done`
+     * en ella es texto: los triggers van apagados.
+     */
+    val isNote: Boolean = initialState == TasklaneConfig.NOTE
+
+    private val config: TasklaneConfig = if (isNote) config.copy(triggersEnabled = false) else config
+
+    /**
      * La etiqueta que el cuerpo ya traía escrita al final, si traía una: ésa es texto de la
      * tarea y no se toca al aceptar. Ver [pendingTag].
      */
@@ -109,7 +118,7 @@ internal class TaskEditDialog(
     private val initialTrailingTrigger = TriggerParser.trailing(initialBody, config)?.trigger
 
     private val bodyField = MarkdownField(project, repo, initialBody, disposable).apply {
-        component.setPlaceholder(placeholder(config))
+        component.setPlaceholder(if (isNote) TasklaneBundle.message("dialog.note.placeholder") else placeholder(config))
     }
 
     /**
@@ -156,13 +165,20 @@ internal class TaskEditDialog(
     private val anchorsField = AnchorChipsField(project, initialAnchors, disposable)
 
     init {
-        title = TasklaneBundle.message(if (isNew) "dialog.task.new.title" else "dialog.task.edit.title")
+        title = TasklaneBundle.message(
+            when {
+                isNote && isNew -> "dialog.note.new.title"
+                isNote -> "dialog.note.edit.title"
+                isNew -> "dialog.task.new.title"
+                else -> "dialog.task.edit.title"
+            },
+        )
         setOKButtonText(TasklaneBundle.message(if (isNew) "dialog.task.create" else "dialog.task.save"))
         init()
         installEscape()
         installInlineTags()
         InlineTagLookup(project, repo, config, bodyField, tagsField, disposable)
-        installStateKeys()
+        if (!isNote) installStateKeys()
     }
 
     /**
@@ -231,12 +247,15 @@ internal class TaskEditDialog(
             insets = Insets(if (y == 0) 0 else gap / 2, if (x == 0) 0 else gap, 0, 0)
         }
 
-        add(statusLabel(), at(0, 0, 1.0))
-        add(label("dialog.task.priority", priorityCombo), at(1, 0, 1.0))
-        add(label("dialog.task.due", dueCombo), at(2, 0, 1.0))
-        add(stateCombo, at(0, 1, 1.0))
-        add(priorityCombo, at(1, 1, 1.0))
-        add(dueCombo, at(2, 1, 1.0))
+        // Una nota se queda en etiquetas y código: ni estado, ni prioridad, ni vencimiento.
+        if (!isNote) {
+            add(statusLabel(), at(0, 0, 1.0))
+            add(label("dialog.task.priority", priorityCombo), at(1, 0, 1.0))
+            add(label("dialog.task.due", dueCombo), at(2, 0, 1.0))
+            add(stateCombo, at(0, 1, 1.0))
+            add(priorityCombo, at(1, 1, 1.0))
+            add(dueCombo, at(2, 1, 1.0))
+        }
         add(label("dialog.task.tags", tagsField), at(0, 2, 1.0, width = 3))
         add(tagsField, at(0, 3, 1.0, width = 3))
         // Siempre a la vista desde la 2.8.0: además de enseñar las anclas que trae,
@@ -303,11 +322,12 @@ internal class TaskEditDialog(
             return (pendingTag(text)?.let { InlineTag.remove(text, it) } ?: text).trim()
         }
     val stateId: StateId
-        get() = (pendingTrigger(bodyField.text)?.target as? Target.State)?.id ?: (stateCombo.selectedItem as TaskState).id
+        get() = if (isNote) TasklaneConfig.NOTE
+        else (pendingTrigger(bodyField.text)?.target as? Target.State)?.id ?: (stateCombo.selectedItem as TaskState).id
     val priorityId: PriorityId
         get() = (pendingTrigger(bodyField.text)?.target as? Target.Priority)?.id
             ?: (priorityCombo.selectedItem as TaskPriority).id
-    val dueDate: Instant? get() = (dueCombo.selectedItem as DueOption).instant
+    val dueDate: Instant? get() = if (isNote) null else (dueCombo.selectedItem as DueOption).instant
 
     val tags: List<String>
         get() = pendingTag(withoutPendingTrigger(bodyField.text))?.let { TagParser.add(tagsField.tags, it.tag) }

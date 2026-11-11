@@ -54,6 +54,7 @@ import com.tasklane.domain.model.TaskFilter
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TaskPriority
 import com.tasklane.domain.model.TaskState
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.model.TasklaneSnapshot
 import com.tasklane.domain.text.TaskCopyText
 import com.tasklane.paging.GroupOutline
@@ -143,6 +144,13 @@ internal class TasklanePanel(
     private val board: BoardHost? = null,
 ) : SimpleToolWindowPanel(true, true), Disposable {
 
+    /**
+     * La lista de notas (3.0.0): el mismo panel sobre el estado reservado
+     * [TasklaneConfig.NOTE], sin pestañas de estados, con su barra y su menú. Las acciones
+     * de tareas lo miran para apagarse aquí.
+     */
+    val isNotes: Boolean get() = stateId == TasklaneConfig.NOTE
+
     private val service = TaskService.getInstance(project)
     private val search = SearchService.getInstance(project)
     private val view = ViewService.getInstance(project)
@@ -182,6 +190,11 @@ internal class TasklanePanel(
     ) {
         override fun onNodeStateChanged(node: CheckedTreeNode?) {
             val task = (node as? TaskNode)?.task ?: return
+            // Una nota no tiene casilla; si un clic llegara igual, se deshace la marca.
+            if (task.isNote) {
+                node.isChecked = false
+                return
+            }
             service.apply(TaskCommand.ToggleComplete(task.repo, task.id))
         }
 
@@ -513,7 +526,11 @@ internal class TasklanePanel(
         setContent(buildContent())
         if (header == null) toolbar = buildToolbar() else header.target(tree)
         installPopupSelection()
-        PopupHandler.installPopupMenu(tree, CONTEXT_MENU_GROUP, ActionPlaces.TOOLWINDOW_POPUP)
+        PopupHandler.installPopupMenu(
+            tree,
+            if (isNotes) NOTES_CONTEXT_MENU_GROUP else CONTEXT_MENU_GROUP,
+            ActionPlaces.TOOLWINDOW_POPUP,
+        )
 
         if (board == null) installSearchField()
         installShortcuts()
@@ -675,8 +692,9 @@ internal class TasklanePanel(
     private fun buildContent(): JComponent = JPanel(BorderLayout()).apply {
         searchField.border = JBUI.Borders.empty(2, 4)
         // Pestañas y buscador van juntos arriba, en ese orden: la fila dice qué
-        // estado se está mirando y el campo acota lo que se ve dentro de él.
-        val top = header ?: JPanel(BorderLayout()).apply {
+        // estado se está mirando y el campo acota lo que se ve dentro de él. Las notas
+        // (3.0.0) no tienen estados: sólo el buscador.
+        val top = header ?: if (isNotes) searchField else JPanel(BorderLayout()).apply {
             isOpaque = false
             add(tabs.scrollable(), BorderLayout.NORTH)
             add(searchField, BorderLayout.CENTER)
@@ -687,7 +705,7 @@ internal class TasklanePanel(
     }
 
     private fun buildToolbar(): JComponent {
-        val group = ActionManager.getInstance().getAction(TOOLBAR_GROUP) as ActionGroup
+        val group = ActionManager.getInstance().getAction(if (isNotes) NOTES_TOOLBAR_GROUP else TOOLBAR_GROUP) as ActionGroup
         val toolbar = ActionManager.getInstance()
             .createActionToolbar(ActionPlaces.TOOLWINDOW_CONTENT, group, true)
         // Apuntar al árbol y no al panel es lo que hace que las acciones vean la
@@ -1248,7 +1266,7 @@ internal class TasklanePanel(
         list.outline = outline
         if (header != null) {
             header.show(snap.config.state(stateId)?.name.orEmpty(), counts[stateId] ?: 0)
-        } else {
+        } else if (!isNotes) {
             tabs.update(snap.config.states.filter { shown(it.id) }, counts, stateId)
         }
 
@@ -1599,7 +1617,9 @@ internal class TasklanePanel(
         val configService = TasklaneConfigService.getInstance(project)
         val config = configService.config.value
         configService.update(
-            config.copy(
+            // Las notas no son un estado de la lista: su agrupación va aparte (3.0.0).
+            if (isNotes) config.copy(noteGrouping = grouping)
+            else config.copy(
                 states = config.states.map { state ->
                     if (state.id != stateId) state else state.copy(grouping = grouping)
                 },
@@ -1623,7 +1643,8 @@ internal class TasklanePanel(
         val configService = TasklaneConfigService.getInstance(project)
         val config = configService.config.value
         configService.update(
-            config.copy(states = config.states.map { if (it.id != stateId) it else it.copy(manualOrder = on) }),
+            if (isNotes) config.copy(noteManualOrder = on)
+            else config.copy(states = config.states.map { if (it.id != stateId) it else it.copy(manualOrder = on) }),
         )
     }
 
@@ -2099,6 +2120,8 @@ internal class TasklanePanel(
 
         private const val TOOLBAR_GROUP = "Tasklane.Toolbar"
         private const val CONTEXT_MENU_GROUP = "Tasklane.ContextMenu"
+        private const val NOTES_TOOLBAR_GROUP = "Tasklane.NotesToolbar"
+        private const val NOTES_CONTEXT_MENU_GROUP = "Tasklane.NotesContextMenu"
         private const val ACTION_EDIT = "Tasklane.EditTask"
         private const val ACTION_DELETE = "Tasklane.DeleteTask"
         private const val ACTION_FOCUS_SEARCH = "Tasklane.FocusSearch"

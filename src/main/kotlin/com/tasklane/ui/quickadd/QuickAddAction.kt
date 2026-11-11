@@ -4,9 +4,13 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.wm.ToolWindowManager
 import com.tasklane.domain.command.TaskCommand
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
+import com.tasklane.ui.toolwindow.TasklanePanel
+import com.tasklane.ui.toolwindow.TasklaneWindow
 
 /**
  * Crear una tarea desde cualquier sitio del IDE, sin abrir la Tool Window.
@@ -37,14 +41,25 @@ internal class QuickAddAction : DumbAwareAction() {
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        createTask(e.project ?: return)
+        val project = e.project ?: return
+        // Con la ventana en las notas (3.0.0), lo que se apunta es una nota.
+        createTask(project, note = showingNotes(project))
     }
 
     companion object {
+        /** Si la ventana de Tasklane de [project] está enseñando las notas. */
+        fun showingNotes(project: Project): Boolean = TasklaneWindow.of(
+            ToolWindowManager.getInstance(project).getToolWindow(TasklanePanel.TOOL_WINDOW_ID),
+        )?.showingNotes == true
+
         // Both entry points run on the EDT. Keep a held system key from nesting modal editors.
         private val editing = mutableSetOf<Project>()
 
-        fun createTask(project: Project) {
+        /**
+         * @param note crear una nota (3.0.0) y no una tarea. El Quick Add global no lo pasa:
+         *   desde otra aplicación no se ve qué está mirando la ventana.
+         */
+        fun createTask(project: Project, note: Boolean = false) {
             if (project.isDisposed || project in editing) return
             val service = TaskService.getInstance(project)
             val snapshot = service.snapshot.value
@@ -53,7 +68,12 @@ internal class QuickAddAction : DumbAwareAction() {
             if (service.isReadOnly(repo)) return
             editing.add(project)
             try {
-                val dialog = TaskEditDialog(project, snapshot.config, repo)
+                val dialog = TaskEditDialog(
+                    project,
+                    snapshot.config,
+                    repo,
+                    initialState = if (note) TasklaneConfig.NOTE else null,
+                )
                 if (!dialog.showAndGet() || project.isDisposed || service.isReadOnly(repo)) return
                 service.apply(
                     TaskCommand.Create(
@@ -65,5 +85,23 @@ internal class QuickAddAction : DumbAwareAction() {
                 editing.remove(project)
             }
         }
+    }
+}
+
+/**
+ * *New Note* (3.0.0): el Quick Add de las notas, desde cualquier sitio del IDE. Sin atajo de
+ * fábrica —se pone en el Keymap—; `⌘⌥R` ya crea una nota cuando la ventana está en las notas.
+ */
+internal class QuickAddNoteAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        e.presentation.isEnabled = project != null &&
+            TaskService.getInstance(project).let { !it.isReadOnly(it.snapshot.value.activeRepo) }
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        QuickAddAction.createTask(e.project ?: return, note = true)
     }
 }

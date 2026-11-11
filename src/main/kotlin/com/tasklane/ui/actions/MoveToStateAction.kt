@@ -57,12 +57,12 @@ private class MoveToStateAction(private val target: StateId, name: String, icon:
     }
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel != null && panel.isSelectionEditable() && panel.stateId != target
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.moveSelectedTo(target)
+        tasksPanelOf(e)?.moveSelectedTo(target)
     }
 }
 
@@ -79,14 +79,14 @@ private class MoveToStateAction(private val target: StateId, name: String, icon:
 internal abstract class MoveByStateAction(private val delta: Int) : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel != null &&
             panel.isSelectionEditable() &&
             panel.neighbourState(delta) != null
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        val panel = panelOf(e) ?: return
+        val panel = tasksPanelOf(e) ?: return
         panel.neighbourState(delta)?.let(panel::moveSelectedTo)
     }
 }
@@ -106,11 +106,11 @@ internal class MoveToPreviousStateAction : MoveByStateAction(-1)
 internal abstract class SelectStateAction(private val delta: Int) : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = panelOf(e)?.neighbourState(delta) != null
+        e.presentation.isEnabled = tasksPanelOf(e)?.neighbourState(delta) != null
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.selectNeighbourState(delta)
+        tasksPanelOf(e)?.selectNeighbourState(delta)
     }
 }
 

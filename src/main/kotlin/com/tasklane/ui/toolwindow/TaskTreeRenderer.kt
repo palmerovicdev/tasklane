@@ -594,8 +594,12 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         val state = config.stateOrDefault(task.stateId)
 
         border = cardBorder
+        // Una nota (3.0.0) no se completa ni tiene prioridad: ni casilla ni franja. La
+        // casilla se esconde aquí, antes de medir, porque [availableWidth] le descuenta su
+        // ancho sólo si se ve, y así el título de la nota gana ese sitio.
+        threeStateCheckBox.isVisible = !task.isNote
         // JBColor resuelve claro/oscuro solo; por eso el modelo guarda ambos valores.
-        stripeColor = JBColor(priority.colorLight, priority.colorDark)
+        stripeColor = if (task.isNote) null else JBColor(priority.colorLight, priority.colorDark)
         cardColor = cardColorFor(tree)
         // Sobre una fila seleccionada el fondo lo pone el árbol: un recuadro propio
         // encima sería una mancha con otro color dentro de la selección.
@@ -1335,7 +1339,8 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // cabe, se queda el punto, que es el mismo color.
         val priority = config.priorityOrDefault(task.priorityId)
         val look = look(TagColor(priority.colorLight, priority.colorDark))
-        keep(priorityChip, priorityIcon, priority.name, PriorityDot.chip(priority), look.style, priority, foreground, look.fill)
+        if (task.isNote) drop(priorityChip, priorityIcon)
+        else keep(priorityChip, priorityIcon, priority.name, PriorityDot.chip(priority), look.style, priority, foreground, look.fill)
 
         // El sitio del código, detrás de la prioridad. Se pinta con el color de enlace
         // porque se pulsa como un enlace: lo que parece pulsable, lo es.
@@ -1390,7 +1395,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         if (task.repo != activeRepo) {
             repoNames[task.repo]?.let { chip(it, null, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES) }
         }
-        if (showStateName) {
+        if (showStateName && !task.isNote) {
             chip(config.stateOrDefault(task.stateId).name, null, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
         }
 
@@ -1463,8 +1468,9 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
             else -> EmptyIcon.ICON_16
         }
         more.icon = if (hovered) AllIcons.Actions.More else EmptyIcon.ICON_16
-        stateActive = hovered
-        state.icon = if (hovered) StateIcons.of(config.stateOrDefault(task.stateId), config.states) else EmptyIcon.ICON_16
+        // Una nota no tiene estado al que pasar: el botón no se enciende ni se pulsa.
+        stateActive = hovered && !task.isNote
+        state.icon = if (stateActive) StateIcons.of(config.stateOrDefault(task.stateId), config.states) else EmptyIcon.ICON_16
         val grab = reorderable || movable
         gripActive = grab
         grip.icon = if (grab && hovered) AllIcons.General.Drag else EmptyIcon.ICON_16

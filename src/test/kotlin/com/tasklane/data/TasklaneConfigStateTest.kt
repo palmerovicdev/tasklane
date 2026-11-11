@@ -1,6 +1,7 @@
 package com.tasklane.data
 
 import com.intellij.openapi.util.JDOMUtil
+import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
 import com.intellij.util.xmlb.XmlSerializer
 import com.tasklane.data.config.TasklaneConfigState
 import com.tasklane.data.config.toDomain
@@ -148,5 +149,31 @@ class TasklaneConfigStateTest {
 
         val state = XmlSerializer.deserialize(JDOMUtil.load(xml), TasklaneConfigState::class.java)
         assertEquals(TasklaneConfig.DEFAULT, state.toDomain())
+    }
+
+    // ---------------------------------------------------------------- notas (3.0.0)
+
+    @Test
+    fun `como se listan las notas viaja por el fichero y de fabrica no se escribe`() {
+        // Con el filtro con el que la plataforma escribe `tasklane.xml`: lo de fábrica no sale.
+        val plain = JDOMUtil.write(XmlSerializer.serialize(TasklaneConfig.DEFAULT.toState(), SkipDefaultsSerializationFilter()))
+        assertTrue("de fábrica no se escribe nada nuevo: $plain", "note" !in plain)
+        val changed = JDOMUtil.write(
+            XmlSerializer.serialize(TasklaneConfig.DEFAULT.copy(noteGrouping = Grouping.BY_TAG).toState(), SkipDefaultsSerializationFilter()),
+        )
+        assertTrue(changed, "noteGrouping=\"BY_TAG\"" in changed)
+
+        val config = TasklaneConfig.DEFAULT.copy(noteGrouping = Grouping.BY_TAG, noteManualOrder = false)
+        val decoded = config.toState().toDomain()!!
+        assertEquals(Grouping.BY_TAG, decoded.noteGrouping)
+        assertEquals(false, decoded.noteManualOrder)
+        assertEquals(Grouping.BY_TAG, decoded.state(TasklaneConfig.NOTE)!!.grouping)
+        assertEquals(false, decoded.state(TasklaneConfig.NOTE)!!.manualOrder)
+    }
+
+    @Test
+    fun `las notas no se agrupan por prioridad`() {
+        val config = TasklaneConfig.DEFAULT.copy(noteGrouping = Grouping.BY_PRIORITY).normalized()
+        assertEquals(Grouping.NONE, config.noteGrouping)
     }
 }
