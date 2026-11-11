@@ -8,13 +8,16 @@ import com.tasklane.ui.toolwindow.TasklanePanel
 import com.tasklane.ui.toolwindow.TasklaneWindow
 
 /**
- * *Tasks | Notes* (3.0.0): el icono de la cabecera de la ventana que cambia entre las tareas
+ * *Tasks | Notes* (3.0.0): el botón *Notes* de la derecha de la barra que cambia entre las tareas
  * y las notas. Declarada en `plugin.xml` para que se le pueda poner atajo en el Keymap;
  * desde el editor, con la ventana cerrada, la abre ya en las notas.
  */
 internal class ToggleNotesAction : DumbAwareToggleAction() {
 
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
+
+    /** Con su nombre al lado del icono: en la barra es un botón que se lee, no uno más. */
+    override fun displayTextInToolbar(): Boolean = true
 
     override fun update(e: AnActionEvent) {
         super.update(e)

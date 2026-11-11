@@ -6,7 +6,7 @@ Esta preparación no publica ni firma el plugin.
 ## Contenido
 
 - **Notas**: tareas sin estado, prioridad ni vencimiento, en su propia vista de la ventana
-  (interruptor *Tasks | Notes* en la cabecera), con diálogo de nota, *Quick Add Note*,
+  (botón *Notes* a la derecha de la barra de herramientas), con diálogo de nota, *Quick Add Note*,
   Search Everywhere, anclas en gris en el editor y herramientas MCP
   `tasklane_list_notes` y `tasklane_create_note`.
 - Sin cambio de esquema: las notas son filas del estado reservado `n-note`. `tasklane.xml`
@@ -33,8 +33,8 @@ Esta preparación no publica ni firma el plugin.
 ## Pendiente antes de publicar
 
 - Probar en el IDE (`./gradlew runIde`): el interruptor de la cabecera a 300 px, crear,
-  editar, marcar, arrastrar y borrar notas, el diálogo de nota sin estado ni triggers, `⌘⌥R`
-  con la ventana en las notas, *Quick Add Note*, revelar una nota desde `⇧⇧` y la marca gris
+  editar, marcar, arrastrar y borrar notas, el diálogo de nota (*Add Note*, sin estado ni
+  triggers), `⌘⌥R` creando siempre tareas, *Quick Add Note* con `⌃⌥⌘R`, revelar una nota desde `⇧⇧` y la marca gris
   de un ancla de nota en el editor.
 - Ejecutar `verifyPlugin` contra los IDE configurados: no están en la caché local y bajarlos
   queda a decisión del usuario.
@@ -50,4 +50,4 @@ Esta preparación no publica ni firma el plugin.
 ## Artefacto
 
 - `build/distributions/tasklane-3.0.0.zip`
-- SHA-256: `a5da6b12edc1b209b64022a1d371f16816e5ddee9a3a679c72cce1d6376f57d6`
+- SHA-256: `8187efe74484d15b64cb81eb182da074b7340c1bda1d9a1b15ac7b71b087602c`

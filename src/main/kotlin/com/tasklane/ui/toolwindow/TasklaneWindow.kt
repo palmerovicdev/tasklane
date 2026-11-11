@@ -1,7 +1,6 @@
 package com.tasklane.ui.toolwindow
 
 import com.intellij.openapi.Disposable
-import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -52,7 +51,8 @@ import javax.swing.JPanel
  * **Las notas (3.0.0) son una tarjeta más**, la de [NOTES_CARD]: un [TasklanePanel] sobre
  * el estado reservado `TasklaneConfig.NOTE`. No son una pestaña de la fila de estados ni
  * un segundo `Content` —eso es lo que se quitó en la 0.6.1—: se entra y se sale con un
- * solo icono en la cabecera, `Tasklane.ToggleNotes`, que también va en el Keymap.
+ * solo botón, *Notes*, a la derecha de la barra de cada lista: `Tasklane.ToggleNotes`, que
+ * también va en el Keymap.
  */
 internal class TasklaneWindow(
     private val project: Project,
@@ -106,10 +106,9 @@ internal class TasklaneWindow(
 
         // La cabecera se instala una sola vez: el selector se esconde solo mientras
         // haya un único repositorio, y reinstalar las acciones haría parpadear todo.
-        // El interruptor de notas va el primero: es el único que siempre se ve, y así no
-        // cambia de sitio cuando el selector de repositorio aparece o se va.
-        val toggleNotes = ActionManager.getInstance().getAction(TOGGLE_NOTES)
-        toolWindow.setTitleActions(listOfNotNull(toggleNotes, RepoSelectorAction(project), ViewFilterAction(project)))
+        // El interruptor de notas no va aquí: va a la derecha de la barra de cada lista.
+        // Ver `TasklanePanel.buildToolbar`.
+        toolWindow.setTitleActions(listOf(RepoSelectorAction(project), ViewFilterAction(project)))
 
         scope.launch {
             combine(service.snapshot.map { it.config.states }, view.windowHidden, ::inWindow)
@@ -234,7 +233,6 @@ internal class TasklaneWindow(
         /** La tarjeta de las notas. Tampoco puede chocar con un `StateId`, por lo mismo. */
         private const val NOTES_CARD = "tasklane.notes"
 
-        private const val TOGGLE_NOTES = "Tasklane.ToggleNotes"
 
         /** La ventana que vive en [toolWindow], si ya se construyó. Ver `ToggleNotesAction`. */
         fun of(toolWindow: ToolWindow?): TasklaneWindow? =

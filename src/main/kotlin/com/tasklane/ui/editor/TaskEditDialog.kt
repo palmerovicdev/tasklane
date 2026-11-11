@@ -180,7 +180,15 @@ internal class TaskEditDialog(
                 else -> "dialog.task.edit.title"
             },
         )
-        setOKButtonText(TasklaneBundle.message(if (isNew) "dialog.task.create" else "dialog.task.save"))
+        setOKButtonText(
+            TasklaneBundle.message(
+                when {
+                    isNote && isNew -> "dialog.note.create"
+                    isNew -> "dialog.task.create"
+                    else -> "dialog.task.save"
+                },
+            ),
+        )
         init()
         installEscape()
         installInlineTags()
@@ -318,7 +326,7 @@ internal class TaskEditDialog(
      */
     override fun doValidate(): ValidationInfo? =
         if (body.isEmpty()) {
-            ValidationInfo(TasklaneBundle.message("dialog.task.empty"), bodyField.component)
+            ValidationInfo(TasklaneBundle.message(if (isNote) "dialog.note.empty" else "dialog.task.empty"), bodyField.component)
         } else {
             anchorsField.commitPending()
         }

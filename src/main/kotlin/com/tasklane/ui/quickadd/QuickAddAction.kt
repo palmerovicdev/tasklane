@@ -4,13 +4,10 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
-import com.intellij.openapi.wm.ToolWindowManager
 import com.tasklane.domain.command.TaskCommand
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
-import com.tasklane.ui.toolwindow.TasklanePanel
-import com.tasklane.ui.toolwindow.TasklaneWindow
 
 /**
  * Crear una tarea desde cualquier sitio del IDE, sin abrir la Tool Window.
@@ -41,28 +38,17 @@ internal class QuickAddAction : DumbAwareAction() {
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        val project = e.project ?: return
-        // Con la ventana en las notas (3.0.0), lo que se apunta es una nota.
-        createTask(project, note = showingNotes(project))
+        // Siempre una tarea, también con la ventana en las notas: las notas tienen su propio
+        // atajo, *Quick Add Note* (3.0.0).
+        createTask(e.project ?: return)
     }
 
     companion object {
-        /**
-         * Si la ventana de Tasklane de [project] está **a la vista** y enseñando las notas. Con
-         * la ventana cerrada no se ve qué estaba mirando, y `⌘⌥R` crea una tarea.
-         */
-        fun showingNotes(project: Project): Boolean {
-            val toolWindow = ToolWindowManager.getInstance(project).getToolWindow(TasklanePanel.TOOL_WINDOW_ID)
-            return toolWindow?.isVisible == true && TasklaneWindow.of(toolWindow)?.showingNotes == true
-        }
 
         // Both entry points run on the EDT. Keep a held system key from nesting modal editors.
         private val editing = mutableSetOf<Project>()
 
-        /**
-         * @param note crear una nota (3.0.0) y no una tarea. El Quick Add global no lo pasa:
-         *   desde otra aplicación no se ve qué está mirando la ventana.
-         */
+        /** @param note crear una nota (3.0.0) y no una tarea. Lo pasa *Quick Add Note*. */
         fun createTask(project: Project, note: Boolean = false) {
             if (project.isDisposed || project in editing) return
             val service = TaskService.getInstance(project)
@@ -93,8 +79,8 @@ internal class QuickAddAction : DumbAwareAction() {
 }
 
 /**
- * *New Note* (3.0.0): el Quick Add de las notas, desde cualquier sitio del IDE. Sin atajo de
- * fábrica —se pone en el Keymap—; `⌘⌥R` ya crea una nota cuando la ventana está en las notas.
+ * *Quick Add Note* (3.0.0): el Quick Add de las notas, desde cualquier sitio del IDE, con su
+ * propio atajo —`⌃⌥⌘R`— para no confundirlo con el de las tareas.
  */
 internal class QuickAddNoteAction : DumbAwareAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.BGT

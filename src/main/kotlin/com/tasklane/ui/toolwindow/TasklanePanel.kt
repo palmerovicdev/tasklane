@@ -5,6 +5,7 @@ import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.CommonShortcuts
 import com.intellij.openapi.actionSystem.CustomShortcutSet
@@ -705,13 +706,26 @@ internal class TasklanePanel(
     }
 
     private fun buildToolbar(): JComponent {
-        val group = ActionManager.getInstance().getAction(if (isNotes) NOTES_TOOLBAR_GROUP else TOOLBAR_GROUP) as ActionGroup
-        val toolbar = ActionManager.getInstance()
-            .createActionToolbar(ActionPlaces.TOOLWINDOW_CONTENT, group, true)
+        val actions = ActionManager.getInstance()
+        val group = actions.getAction(if (isNotes) NOTES_TOOLBAR_GROUP else TOOLBAR_GROUP) as ActionGroup
+        val toolbar = actions.createActionToolbar(ActionPlaces.TOOLWINDOW_CONTENT, group, true)
         // Apuntar al árbol y no al panel es lo que hace que las acciones vean la
         // selección: el DataContext se construye desde este componente hacia arriba.
         toolbar.targetComponent = tree
-        return toolbar.component
+        // *Notes* (3.0.0), a la derecha de la barra y con su nombre: el sitio que la fila
+        // deja libre incluso a 300 px, y el mismo en la lista de tareas y en la de notas.
+        val notes = actions.createActionToolbar(
+            ActionPlaces.TOOLWINDOW_CONTENT,
+            DefaultActionGroup(actions.getAction(TOGGLE_NOTES)),
+            true,
+        )
+        notes.targetComponent = tree
+        notes.setReservePlaceAutoPopupIcon(false)
+        return JPanel(BorderLayout()).apply {
+            isOpaque = false
+            add(toolbar.component, BorderLayout.CENTER)
+            add(notes.component, BorderLayout.EAST)
+        }
     }
 
     /**
@@ -2122,6 +2136,7 @@ internal class TasklanePanel(
         private const val CONTEXT_MENU_GROUP = "Tasklane.ContextMenu"
         private const val NOTES_TOOLBAR_GROUP = "Tasklane.NotesToolbar"
         private const val NOTES_CONTEXT_MENU_GROUP = "Tasklane.NotesContextMenu"
+        private const val TOGGLE_NOTES = "Tasklane.ToggleNotes"
         private const val ACTION_EDIT = "Tasklane.EditTask"
         private const val ACTION_DELETE = "Tasklane.DeleteTask"
         private const val ACTION_FOCUS_SEARCH = "Tasklane.FocusSearch"

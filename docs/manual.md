@@ -417,8 +417,8 @@ vencimiento, ni se completan.
 
 | | |
 |---|---|
-| Dónde están | En su propia vista de la ventana: el icono de la hoja con renglones, el primero de la cabecera, cambia entre **tareas y notas**. La ventana recuerda en cuál estabas. Con atajo propio si se le pone uno en el Keymap a *Notes* (`Tasklane.ToggleNotes`) |
-| Crear | El `+` de la barra o `⌘N` en la lista de notas; `⌘⌥R` crea una nota cuando la ventana está abierta en las notas; *Quick Add Note* (`Tasklane.QuickAddNote`, en *Tools* y asignable en el Keymap) la crea desde cualquier sitio. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
+| Dónde están | En su propia vista de la ventana: el botón **Notes**, a la derecha de la barra de herramientas, cambia entre **tareas y notas** —en las dos listas está en el mismo sitio—. La ventana recuerda en cuál estabas. Se le puede poner atajo en el Keymap (*Notes*, `Tasklane.ToggleNotes`) |
+| Crear | El `+` de la barra o `⌘N` en la lista de notas, y *Quick Add Note* desde cualquier sitio con **`⌃⌥⌘R`** (`Ctrl+Alt+Win+R` fuera de macOS), también en *Tools*. `⌘⌥R` sigue siendo siempre de tareas. El diálogo de nota se titula *New Note* y su botón es *Add Note*. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
 | Lo que tienen | Lo mismo que una tarea menos lo de su estado: texto Markdown con su título, etiquetas (`#tag` también en el texto), anclas de código, capturas, casillas, marcador y orden a mano arrastrando por el asa. `⌘Z` las deshace igual |
 | El diálogo | El de las tareas, sin la fila de estado, prioridad y vencimiento. Ahí `!!!` o `@done` son texto: los triggers no actúan en una nota |
 | Agrupar | Sin grupos, por fecha o por etiqueta, y a mano o automático, en el mismo desplegable. De fábrica, a mano. Se guarda en `tasklane.xml` como la agrupación de un estado |
@@ -1075,6 +1075,7 @@ actúan al pulsarlos.
 | Atajo | Acción | Nota |
 |---|---|---|
 | `⌘⌥R` | Quick Add | Global. Choca con *Resume Program* en el keymap de macOS — decisión consciente, reasignable en *Settings → Keymap* |
+| `⌃⌥⌘R` | Quick Add Note | Global (3.0.0): una [nota](#notas) desde cualquier sitio. `Ctrl+Alt+Win+R` fuera de macOS. Libre en los keymaps del IDE |
 | `⌘⌥⇧R` | New Tasklane Task from Here | Global (2.25.0): la misma de Quick Add, con el sitio puesto. En los keymaps de macOS es también la de *Force Refresh*, una plantilla que sólo usan algunos paneles para refrescar: ahí dentro gana la suya |
 | `⌘K` | Foco en la búsqueda | Sólo dentro de la Tool Window, así que no compite con *Commit* |
 | `Enter` | Editar la tarea seleccionada | Dentro del árbol. Sobre «N more», trae la página siguiente |

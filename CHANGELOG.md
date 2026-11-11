@@ -16,11 +16,12 @@ Todas las versiones publicables del plugin. El formato sigue
 - **Notas:** lo que vale la pena recordar del código y no es trabajo pendiente. Funcionan como
   las tareas —Markdown, etiquetas, anclas de código, capturas, casillas, marcador, orden a mano,
   búsqueda y `⌘Z`— pero **sin estados**: ni casilla, ni prioridad, ni vencimiento.
-- **Su propia vista** en la ventana de Tasklane: el primer icono de la cabecera cambia entre
-  tareas y notas, y la ventana recuerda en cuál estabas. Se agrupan sin grupos, por fecha o por
+- **Su propia vista** en la ventana de Tasklane: el botón *Notes*, a la derecha de la barra de
+  herramientas, cambia entre tareas y notas, y la ventana recuerda en cuál estabas. Se agrupan sin grupos, por fecha o por
   etiqueta, y de fábrica van a mano.
-- **Crear notas** con el `+` o `⌘N` de su lista, con `⌘⌥R` cuando la ventana está en las notas, y
-  con *Quick Add Note* desde cualquier sitio (asignable en el Keymap). Pegar o soltar en la lista
+- **Crear notas** con el `+` o `⌘N` de su lista, y con *Quick Add Note* desde cualquier sitio:
+  `⌃⌥⌘R` (`Ctrl+Alt+Win+R` fuera de macOS), un atajo propio. `⌘⌥R` sigue creando siempre
+  tareas. El diálogo de nota dice *New Note* y *Add Note*. Pegar o soltar en la lista
   de notas crea notas.
 - **Search Everywhere** encuentra las notas con su icono y abre la vista de notas. Un ancla de
   una nota se marca en el margen del editor en gris.

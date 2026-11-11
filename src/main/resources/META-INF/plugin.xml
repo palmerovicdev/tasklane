@@ -98,12 +98,12 @@
                 anchors, screenshots, checklists, bookmark, manual order, search and Undo of a
                 task, but <b>no state, priority or due date</b>: no checkbox, nothing to
                 complete.</li>
-            <li><b>Their own view</b>: the first icon in the window header switches between tasks
-                and notes, and the window remembers which one you had open. Group notes by date
+            <li><b>Their own view</b>: the <i>Notes</i> button at the right of the toolbar switches
+                between tasks and notes, and the window remembers which one you had open. Group notes by date
                 or tag, or keep them in the order you drag them into.</li>
-            <li><b>Create them</b> from their list, with <code>&#8984;&#8997;R</code> while the
-                window shows notes, or with <i>Quick Add Note</i> from anywhere (bind it in the
-                Keymap). Search Everywhere finds notes too, and a note's code anchor is marked in
+            <li><b>Create them</b> from their list, or with <i>Quick Add Note</i> from anywhere:
+                <code>&#8963;&#8997;&#8984;R</code> (<code>Ctrl+Alt+Win+R</code> elsewhere), a
+                shortcut of its own, while <code>&#8984;&#8997;R</code> keeps creating tasks. Search Everywhere finds notes too, and a note's code anchor is marked in
                 grey in the editor gutter.</li>
         </ul>
 
@@ -654,11 +654,14 @@
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
-        <!-- Notas (3.0.0): el Quick Add de las notas. Sin atajo de fabrica; Cmd+Alt+R ya crea
-             una nota con la ventana en las notas. -->
+        <!-- Notas (3.0.0): el Quick Add de las notas, con atajo propio y libre en todos los
+             keymaps del IDE. Cmd+Alt+R sigue siendo siempre de tareas. -->
         <action id="Tasklane.QuickAddNote"
                 class="com.tasklane.ui.quickadd.QuickAddNoteAction"
                 icon="/icons/notes.svg">
+            <keyboard-shortcut keymap="$default" first-keystroke="control alt meta R"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="control alt meta R" replace-all="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="control alt meta R" replace-all="true"/>
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
@@ -694,8 +697,8 @@
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
-        <!-- Notas (3.0.0): el icono de la cabecera de la ventana que cambia entre tareas y
-             notas. Declarada para que se le pueda poner atajo; sin atajo de fabrica. -->
+        <!-- Notas (3.0.0): el boton Notes de la derecha de la barra de cada lista, que cambia
+             entre tareas y notas. Declarada para que se le pueda poner atajo; sin atajo de fabrica. -->
         <action id="Tasklane.ToggleNotes"
                 class="com.tasklane.ui.actions.ToggleNotesAction"
                 icon="/icons/notes.svg"/>
