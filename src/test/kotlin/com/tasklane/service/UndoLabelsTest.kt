@@ -88,6 +88,19 @@ class UndoLabelsTest {
     }
 
     @Test
+    fun `deleting a parent counts only the deleted task, not detached children`() {
+        val parent = three.tasks[0]
+        val child = three.tasks[1].copy(parentId = parent.id)
+        val change = com.tasklane.domain.command.Change(listOf(
+            com.tasklane.domain.command.RowChange(parent, null),
+            com.tasklane.domain.command.RowChange(child, child.copy(parentId = null)),
+        ))
+        val expected = UndoLabels.Label("undo.what.deleted", listOf(1))
+        assertEquals(expected, UndoLabels.of(TaskCommand.Delete(repo, listOf(parent.id)), change, config))
+        assertEquals(expected, UndoLabels.of(null, change, config))
+    }
+
+    @Test
     fun `marcar y la prioridad`() {
         val high = config.priority(TasklaneConfig.HIGH)!!.name
         assertEquals(UndoLabels.Label("undo.what.bookmarked", listOf(3)), label(three, all { TaskCommand.ToggleBookmark(repo, it.id) }))

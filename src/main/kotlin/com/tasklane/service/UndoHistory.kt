@@ -51,7 +51,7 @@ internal class UndoHistory(
     @Synchronized
     fun record(step: Step): Boolean {
         redo.removeAll { it.repos.any(step.repos::contains) }
-        if (step.change.size > maxRows) {
+        if (step.change.incomplete || step.change.size > maxRows) {
             undo.removeAll { it.repos.any(step.repos::contains) }
             return false
         }
@@ -81,11 +81,15 @@ internal class UndoHistory(
 
     /** Lo que dejó un deshacer: se podrá rehacer. */
     @Synchronized
-    fun undone(step: Step) = push(redo, step)
+    fun undone(step: Step) {
+        if (step.change.incomplete) forget(step.repos) else push(redo, step)
+    }
 
     /** Lo que dejó un rehacer: vuelve a la pila de deshacer, sin tocar lo que queda por rehacer. */
     @Synchronized
-    fun redone(step: Step) = push(undo, step)
+    fun redone(step: Step) {
+        if (step.change.incomplete) forget(step.repos) else push(undo, step)
+    }
 
     /** Olvida lo de estos repositorios: se vaciaron, se quitaron, o se hizo algo sin vuelta. */
     @Synchronized

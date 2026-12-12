@@ -38,6 +38,26 @@ class UndoHistoryTest {
     }
 
     @Test
+    fun `an incomplete inverse is never made undoable or redoable`() {
+        val history = UndoHistory()
+        val change = Change(listOf(RowChange(null, task("partial", back))), incomplete = true)
+        val step = UndoHistory.Step(change, "partial", setOf(back))
+        history.undone(step)
+        assertFalse(history.canRedo(back))
+        history.redone(step)
+        assertFalse(history.canUndo(back))
+    }
+
+    @Test
+    fun `an incomplete change cannot be added to undo history`() {
+        val history = UndoHistory()
+        history.record(step(back, label = "previous"))
+        val change = Change(listOf(RowChange(null, task("new", back))), incomplete = true)
+        assertFalse(history.record(UndoHistory.Step(change, "partial", setOf(back))))
+        assertFalse(history.canUndo(back))
+    }
+
+    @Test
     fun `deshacer saca lo ultimo del repositorio abierto`() {
         val history = UndoHistory()
         val first = step(back, label = "primero")

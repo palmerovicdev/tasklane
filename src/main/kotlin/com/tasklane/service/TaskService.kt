@@ -7,6 +7,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.wm.StatusBar
 import com.tasklane.data.sqlite.ImportMerge
+import com.tasklane.data.sqlite.HierarchyViolation
 import com.tasklane.data.sqlite.StoreRecovery
 import com.tasklane.data.store.LoadAlert
 import com.tasklane.domain.query.TaskQuery
@@ -356,7 +357,7 @@ class TaskService(
                                             indicator.checkCanceled()
                                             indicator.fraction = done.toDouble() / total.coerceAtLeast(1)
                                         },
-                                        onChange(command),
+                                        onChange = onChange(command),
                                     )
                                 }
                             }
@@ -428,7 +429,7 @@ class TaskService(
                                                     (before + done).toDouble() / total.coerceAtLeast(1)
                                             },
                                         ) { batch ->
-                                            if (overflow || gone.size + batch.size > UNDO_LIMIT) {
+                                            if (overflow || batch.incomplete || gone.size + batch.size > UNDO_LIMIT) {
                                                 overflow = true
                                                 gone = Change.NONE
                                             } else {
@@ -447,7 +448,7 @@ class TaskService(
                 override fun onFinished() {
                     if (overflow) {
                         history.forget(repos + _snapshot.value.activeRepo)
-                        notifyForGood(total, deleted = true)
+                        if (total > UNDO_LIMIT) notifyForGood(total, deleted = true) else notifyIncompleteUndo()
                     } else if (!gone.isEmpty) {
                         record(null, gone)?.let(::offerUndo)
                     }
@@ -536,14 +537,25 @@ class TaskService(
         notice.get()?.takeIf { it.step === step }?.let { if (notice.compareAndSet(it, null)) it.notification.expire() }
         val command = TaskCommand.Revert(step.change)
         var reverted = false
+        var rejected = false
         val keep: (Change) -> Unit = { inverse ->
             reverted = true
             val back = UndoHistory.Step(inverse, step.label, step.repos)
             if (redoing) history.redone(back) else history.undone(back)
+            if (inverse.incomplete) notifyForGood(inverse)
+        }
+        fun finish() {
+            if (rejected) {
+                if (redoing) history.undone(step) else history.redone(step)
+            } else {
+                tell(step.label, redoing, reverted)
+            }
         }
         if (step.change.size <= BULK_INLINE) {
-            metrics.time(TasklaneMetrics.Op.COMMAND) { synchronized(gate) { applyLocked(command, onChange = keep) } }
-            tell(step.label, redoing, reverted)
+            metrics.time(TasklaneMetrics.Op.COMMAND) {
+                synchronized(gate) { applyLocked(command, onChange = keep, onRejected = { rejected = true }) }
+            }
+            finish()
             return
         }
         ProgressManager.getInstance().run(
@@ -554,11 +566,13 @@ class TaskService(
             ) {
                 override fun run(indicator: ProgressIndicator) {
                     metrics.time(TasklaneMetrics.Op.COMMAND) {
-                        synchronized(gate) { inBulk { applyLocked(command, onChange = keep) } }
+                        synchronized(gate) {
+                            inBulk { applyLocked(command, onChange = keep, onRejected = { rejected = true }) }
+                        }
                     }
                 }
 
-                override fun onFinished() = tell(step.label, redoing, reverted)
+                override fun onFinished() = finish()
             },
         )
     }
@@ -588,7 +602,7 @@ class TaskService(
      * Tasklane habla del repositorio activo, y un aviso que no lo nombra obliga a adivinar.
      */
     private fun offerUndo(step: UndoHistory.Step) {
-        val count = step.change.rows.size
+        val count = step.change.rows.count { it.before != null && it.after == null }
         val content = step.change.repos.singleOrNull()?.let { repo ->
             TasklaneBundle.message("undo.deleted.repo", count, displayName(repo))
         } ?: TasklaneBundle.message("undo.deleted", count)
@@ -606,7 +620,17 @@ class TaskService(
     }
 
     /** Un gesto demasiado grande para guardarlo: se dice, en vez de callar que no hay vuelta. */
-    private fun notifyForGood(change: Change) = notifyForGood(change.size, deleted = change.rows.all { it.after == null })
+    private fun notifyForGood(change: Change) {
+        if (change.incomplete) notifyIncompleteUndo()
+        else notifyForGood(change.size, deleted = change.rows.all { it.after == null })
+    }
+
+    private fun notifyIncompleteUndo() {
+        notice.getAndSet(null)?.notification?.expire()
+        NotificationGroupManager.getInstance().getNotificationGroup(NOTIFICATION_GROUP)
+            .createNotification(TasklaneBundle.message("undo.tooMany.hierarchy", UNDO_LIMIT), NotificationType.INFORMATION)
+            .notify(project)
+    }
 
     private fun notifyForGood(count: Int, deleted: Boolean) {
         notice.getAndSet(null)?.notification?.expire()
@@ -634,6 +658,7 @@ class TaskService(
     private fun applyLocked(
         command: TaskCommand,
         progress: (Int, Int) -> Unit = { _, _ -> },
+        onRejected: (() -> Unit)? = null,
         onChange: ((Change) -> Unit)? = null,
     ) {
         val before = _snapshot.value
@@ -647,6 +672,7 @@ class TaskService(
 
         val repo = (command as? RepoScoped)?.repo ?: before.activeRepo
         var change = Change.NONE
+        var failed = false
         var anchored: Set<String> = emptySet()
 
         // Leer el sujeto, planificar y escribir, todo dentro de la misma transacción.
@@ -675,7 +701,11 @@ class TaskService(
                                 TaskCommand.Move(place.repo, place.id, above, below)
                             }
                         }
-                        change = Change.of(subject.tasks, plan.mutations, moves)
+                        val deleted = plan.mutations.filterIsInstance<Mutation.Delete>().flatMap { it.ids }.toSet()
+                        val children = store.childrenOf(deleted, UNDO_LIMIT + 1)
+                        change = Change.of(subject.tasks, plan.mutations, moves).withDetachedChildren(
+                            children, deleted, incomplete = children.size > UNDO_LIMIT,
+                        )
                     }
                     anchored = plan.mutations.asSequence()
                         .filterIsInstance<Mutation.Upsert>()
@@ -689,11 +719,19 @@ class TaskService(
                 // ya se deshizo y la barra ya dice que se canceló. Avisar de un error aquí
                 // sería decirle al usuario que se perdió algo que él mismo pidió deshacer.
                 if (e is ControlFlowException || e is CancellationException) throw e
-                report(e)
+                failed = true
+                if (e is HierarchyViolation) {
+                    onRejected?.invoke()
+                    if (command is TaskCommand.ConfigChanged) configService.update(before.config)
+                    notify(TasklaneBundle.message("notification.hierarchy.title"), e.message.orEmpty(), NotificationType.WARNING)
+                } else {
+                    report(e)
+                }
                 null
             }
         }
 
+        if (failed) return
         val touched = applied != null && applied.rows > 0
         _snapshot.value = if (touched) view.touched() else view
         applied?.parked?.takeIf { it.count > 0 }?.let(::reportParked)
