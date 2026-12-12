@@ -236,7 +236,9 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
     llevan más tareas primero, y quita la elegida de todas. Sin mirar mayúsculas, como el
     resto: `API` no se suma a una tarea que ya lleva `api`.
   - Las entradas de *Due ▸* y *Add…* son acciones del *Keymap*: «Due Today» puede tener tecla.
-- **Borrar** con `Supr` o *Delete*. No pregunta, y **se deshace**: sale un aviso
+- **Borrar** con `Supr` o *Delete*. Si la selección incluye una tarea con secundarias,
+  pide confirmación y conserva como principales las hijas que no se hayan seleccionado.
+  El borrado **se deshace**: sale un aviso
   *«3 tasks deleted — Undo»* que devuelve lo borrado tal como estaba —mismas fechas, mismo
   sitio, mismas imágenes—, aunque después se hayan hecho otras cosas.
 - **Todo se deshace** (2.16.0): `⌘Z` con el foco en la lista deshace lo último que se hizo
@@ -254,6 +256,20 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
   cuerpo, y lo marcado sale tachado. La línea de distintivos cuenta cuántas van
   (`☑ 2/5`), porque plegada la tarjeta sólo enseña la primera. En el diálogo, el botón
   *Checklist* convierte en casillas las líneas seleccionadas.
+
+### Tareas secundarias
+
+Una secundaria es una tarea completa: conserva su estado, prioridad, fecha, etiquetas,
+anclas e imágenes, y puede tener sus propias secundarias. Para crearla, usa *Add Subtask*
+en el menú contextual de una tarea o selecciona una tarea padre en el diálogo de creación.
+El selector busca tareas del mismo repositorio. *Remove Parent* la convierte en principal;
+también se puede quitar o cambiar el padre desde el editor.
+
+La fila principal aparece en su pestaña y muestra un control con el progreso de sus hijas
+directas. Al desplegarla se ven las secundarias con sus propios estados y colores, incluso
+si están terminadas o pertenecen a otra pestaña. Este control es independiente del que
+despliega el contenido de la tarjeta. Una principal no puede pasar a un estado terminal
+mientras tenga hijas abiertas; para reabrir una hija hay que reabrir antes su padre cerrado.
 
 ### Pegar y soltar en la lista
 
@@ -869,7 +885,10 @@ Maintenance ▸  Repair Database… · Delete All Tasks in "…"… · Export an
 *Import* y *Maintenance* son menús aparte: antes *Import TODO Comments* y *Delete All Tasks*
 colgaban de *Export*, y ni una ni otra es exportar.
 
-*Copy* lleva lo que se está viendo al portapapeles. Con una búsqueda activa se exporta el resultado de la búsqueda: es lo
+*Copy* lleva lo que se está viendo al portapapeles. Al exportar un estado o grupo, incluye
+las secundarias con sangría, aunque tengan otro estado; al exportar una selección sólo
+incluye las tareas seleccionadas. XML y ZIP conservan los identificadores de padre para
+importar la jerarquía de nuevo. Con una búsqueda activa se exporta el resultado de la búsqueda: es lo
 único que se puede revisar antes de pegarlo.
 
 | Alcance | Qué copia |
@@ -1066,6 +1085,9 @@ actúan al pulsarlos.
   queda al lado como `tasks.xml.migrated`, y quitarle el sufijo es la vuelta atrás.
 - **Un formato del futuro no se toca**: un `tasks.xml` escrito por una versión más nueva se
   abre en solo lectura, en vez de rebajarlo al guardar.
+- **Compatibilidad de jerarquías**: la base usa esquema 2 y la exportación XML formato 2.
+  Las versiones anteriores abren la base nueva en solo lectura y no importan XML 2, para
+  evitar que modifiquen relaciones que no conocen. Esta versión sigue leyendo formato 1.
 - ***Tasklane: Diagnostics*** —en *Search Everywhere*— cuenta tareas e imágenes por
   repositorio, lo que ocupan en disco, el estado de la copia y de la última comprobación, y
   las latencias de la última hora, con un botón para copiar el informe.

@@ -350,6 +350,9 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
 
     /** Desplegar y volver a plegar la tarjeta. Ver [showExpandIcon]. */
     private val expand = icon()
+    /** Expand the task hierarchy independently of the card body. */
+    private val subtasks = icon()
+    private var subtasksActive = false
 
     /**
      * El asa de arrastrar para reordenar (2.11.1), en el hueco que la columna de controles
@@ -426,6 +429,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         chips.forEach(meta::add)
         lines.add(meta)
         add(lines, BorderLayout.CENTER)
+        actions.add(subtasks)
         actions.add(expand)
         actions.add(bookmark)
         actions.add(more)
@@ -606,6 +610,11 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         codeColor = if (selected) null else codeColorFor(tree)
         pendingHovered = row >= 0 && row == hoveredRow
         renderActions(task, hovered = pendingHovered)
+        subtasksActive = node.hasChildren
+        subtasks.isVisible = subtasksActive
+        subtasks.clear()
+        subtasks.icon = if (tree.isExpanded(javax.swing.tree.TreePath(node.path))) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight
+        node.childProgress?.let { subtasks.append("${it.done}/${it.total}", SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES) }
 
         val titleStyle = if (state.terminal) {
             SimpleTextAttributes(SimpleTextAttributes.STYLE_STRIKEOUT, JBColor.GRAY)
@@ -2012,6 +2021,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         val child = childAt(actions, x - actions.x, y - actions.y)
             ?: childAt(handles, x - handles.x, y - handles.y)
         return when {
+            child === subtasks && subtasksActive -> RowTarget.CHILDREN
             child === expand && expandActive -> RowTarget.EXPAND
             child === bookmark && bookmarkActive -> RowTarget.BOOKMARK
             child === more && menuActive -> RowTarget.MENU
@@ -2325,7 +2335,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
     }
 
     /** Los controles de una fila, para quien resuelve el clic. */
-    enum class RowTarget { EXPAND, BOOKMARK, MENU, STATE, GRIP }
+    enum class RowTarget { CHILDREN, EXPAND, BOOKMARK, MENU, STATE, GRIP }
 
     private companion object {
         /** Lo que no pinta ninguna línea. */

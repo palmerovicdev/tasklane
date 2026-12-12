@@ -19,6 +19,7 @@ import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.keymap.KeymapUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.CheckboxTree
@@ -197,6 +198,12 @@ internal class TasklanePanel(
                 return
             }
             service.apply(TaskCommand.ToggleComplete(task.repo, task.id))
+            // The tree toggles first; a hierarchy rejection leaves storage unchanged.
+            // Restore the checkbox immediately instead of waiting for a snapshot that will not arrive.
+            service.task(task.id)?.let { current ->
+                node.isChecked = service.snapshot.value.config.stateOrDefault(current.stateId).terminal
+            }
+            repaint()
         }
 
         /**
@@ -511,8 +518,11 @@ internal class TasklanePanel(
             private fun track(event: TreeExpansionEvent, expanded: Boolean) {
                 // Los despliegues que hace la propia sincronización no son gestos.
                 if (list.syncing) return
-                val key = (event.path.lastPathComponent as? GroupNode)?.key ?: return
-                list.toggled(key, expanded)
+                when (val node = event.path.lastPathComponent) {
+                    is GroupNode -> list.toggled(node.key, expanded)
+                    is TaskNode -> list.toggledTask(node.task.id, expanded)
+                    else -> return
+                }
                 // El gesto es la mitad del trabajo: abrir un grupo es pedir su primera
                 // página —hasta ahora la cabecera sólo llevaba su número— y cerrarlo es
                 // soltar las filas que tenía. De eso vive el tope del árbol.
@@ -1487,7 +1497,7 @@ internal class TasklanePanel(
      * como que el plugin no hizo nada.
      */
     private fun waitFor(ids: Set<TaskId>) {
-        val mine = ids.filter { service.task(it)?.stateId == stateId }.toSet()
+        val mine = ids.filter { service.rootTask(it)?.stateId == stateId }.toSet()
         if (mine.isEmpty()) return
         pendingReveal = mine
 
@@ -1569,6 +1579,7 @@ internal class TasklanePanel(
             val heading: String,
             val date: LocalDate?,
             val size: Int,
+            val includeDescendants: Boolean = true,
             /** Lee la sección de [TaskPager] —el congelado— a tandas. */
             val read: (TaskPager, (List<Task>) -> Unit) -> Unit,
         )
@@ -1609,7 +1620,7 @@ internal class TasklanePanel(
                 // así que sale como un bloque único bajo el nombre del estado. Y ya está
                 // leída: son las filas que el usuario tiene señaladas.
                 ExportScope.SELECTION -> selectedTasks().let { tasks ->
-                    listOf(ExportRequest.Pending(heading(null), null, tasks.size) { _, sink -> sink(tasks) })
+                    listOf(ExportRequest.Pending(heading(null), null, tasks.size, includeDescendants = false) { _, sink -> sink(tasks) })
                 }
             },
         )
@@ -1704,14 +1715,14 @@ internal class TasklanePanel(
      * desplegable del botón partido pasa otro estado para poder apuntar algo donde no
      * se está mirando sin cambiar de pestaña primero.
      */
-    fun createTask(target: StateId = stateId) {
+    fun createTask(target: StateId = stateId, parent: Task? = null) {
         // El repositorio se captura **antes** de abrir el diálogo y se usa el mismo al
         // confirmar. `snapshot` se reasigna mientras el diálogo está abierto —el
         // repintado corre con `ModalityState.any()`—, así que volver a leerlo después
         // puede dar otro: la captura pegada se habría escrito en un repositorio y la
         // tarea nacería en el otro, con la imagen rota desde el primer segundo.
-        val repo = snapshot.activeRepo
-        val dialog = TaskEditDialog(project, snapshot.config, repo, initialState = target)
+        val repo = parent?.repo ?: snapshot.activeRepo
+        val dialog = TaskEditDialog(project, snapshot.config, repo, initialState = target, initialParentId = parent?.id)
         if (!dialog.showAndGet()) return
         service.apply(
             TaskCommand.Create(
@@ -1722,6 +1733,7 @@ internal class TasklanePanel(
                 dialog.tags,
                 dialog.dueDate,
                 anchors = dialog.anchors,
+                parentId = dialog.parentId,
             ),
         )
     }
@@ -1738,6 +1750,8 @@ internal class TasklanePanel(
             task.tags,
             task.dueDate,
             task.anchors,
+            initialParentId = task.parentId,
+            editingTaskId = task.id,
         )
         if (!dialog.showAndGet()) return
         // UN comando y no seis. Hasta la Fase 1 esto mandaba uno por campo, y cada uno
@@ -1754,8 +1768,17 @@ internal class TasklanePanel(
                 tags = dialog.tags,
                 dueDate = java.util.Optional.ofNullable(dialog.dueDate),
                 anchors = dialog.anchors,
+                parentId = java.util.Optional.ofNullable(dialog.parentId),
             ),
         )
+    }
+
+    fun createSubtask() { selectedTasks().singleOrNull()?.let { createTask(parent = it) } }
+
+    fun detachSelected() {
+        selectedTasks().singleOrNull()?.let { task ->
+            service.apply(TaskCommand.UpdateTask(task.repo, task.id, parentId = java.util.Optional.empty()))
+        }
     }
 
     /**
@@ -1767,6 +1790,12 @@ internal class TasklanePanel(
      * —y la misma cura— que al cambiar de ancho la tool window. Y con ella se va la
      * selección de texto, por lo mismo: desplegar reenvuelve todas las líneas.
      */
+    fun toggleChildrenAt(row: Int) {
+        val node = tree.getPathForRow(row)?.lastPathComponent as? TaskNode ?: return
+        if (!node.hasChildren) return
+        if (tree.isExpanded(row)) tree.collapseRow(row) else tree.expandRow(row)
+    }
+
     fun toggleExpanded(task: Task) {
         renderer.toggleExpanded(task)
         // Desplegada tiene otros distintivos, y el que tenía el foco ya no es el mismo.
@@ -1831,14 +1860,25 @@ internal class TasklanePanel(
     fun deleteSelected() {
         val tasks = selectedTasks()
         if (tasks.isNotEmpty()) {
+            if (list.pager.parentsWithChildren(tasks.map { it.id }).isNotEmpty() && !confirmDetachChildren()) return
             service.delete(tasks)
             return
         }
 
         val group = selectedGroup() ?: return
         val total = list.sizeOf(group)
-        if (total > 0) service.deleteGroup(list.pager, PageQuery(stateId, group), total)
+        if (total <= 0) return
+        val query = PageQuery(stateId, group)
+        if (list.pager.containsParents(query) && !confirmDetachChildren()) return
+        service.deleteGroup(list.pager, query, total)
     }
+
+    private fun confirmDetachChildren(): Boolean = Messages.showYesNoDialog(
+        project,
+        TasklaneBundle.message("hierarchy.delete.message"),
+        TasklaneBundle.message("hierarchy.delete.title"),
+        Messages.getQuestionIcon(),
+    ) == Messages.YES
 
     fun toggleSelected() {
         service.applyAll(selectedTasks().map { TaskCommand.ToggleComplete(it.repo, it.id) })

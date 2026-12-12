@@ -14,6 +14,7 @@ import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.query.QueryParser
+import com.tasklane.paging.ChildProgress
 import com.tasklane.domain.text.ImageRefParser
 import com.tasklane.domain.text.LinkExtractor
 import com.tasklane.ui.toolwindow.CardImageView
@@ -53,6 +54,29 @@ import javax.swing.tree.DefaultTreeModel
  * se rompería al reorganizar el panel del renderer de la plataforma.
  */
 class TaskTreeRendererTest {
+
+    @Test
+    fun `a parent card exposes a separate clickable hierarchy control`() {
+        val root = CheckedTreeNode("root")
+        root.add(TaskNode(task("Parent with subtasks"), false, ChildProgress(1, 2)))
+        val tree = JTree(DefaultTreeModel(root)).apply {
+            cellRenderer = renderer
+            isRootVisible = false
+            showsRootHandles = false
+            rowHeight = 0
+            setSize(600, 400)
+            doLayout()
+        }
+        remeasure(tree)
+        renderer.hoveredRow = 0
+        val bounds = painted(tree, 0)
+        val found = (bounds.y until bounds.y + bounds.height).any { y ->
+            (bounds.x until bounds.x + bounds.width).any { x ->
+                renderer.targetAt(tree, Point(x, y)) == TaskTreeRenderer.RowTarget.CHILDREN
+            }
+        }
+        assertTrue("a parent must have a clickable hierarchy control", found)
+    }
 
     private val renderer = TaskTreeRenderer().apply {
         config = TasklaneConfig.DEFAULT

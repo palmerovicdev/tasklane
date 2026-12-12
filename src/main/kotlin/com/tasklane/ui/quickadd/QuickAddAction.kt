@@ -69,6 +69,7 @@ internal class QuickAddAction : DumbAwareAction() {
                     TaskCommand.Create(
                         repo, dialog.body, dialog.stateId, dialog.priorityId, dialog.tags, dialog.dueDate,
                         anchors = dialog.anchors,
+                parentId = dialog.parentId,
                     ),
                 )
             } finally {

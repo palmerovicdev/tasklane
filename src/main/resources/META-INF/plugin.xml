@@ -1012,8 +1012,13 @@
             <reference ref="Tasklane.DeleteTask"/>
         </group>
 
+        <action id="Tasklane.AddSubtask" class="com.tasklane.ui.actions.AddSubtaskAction"/>
+        <action id="Tasklane.DetachSubtask" class="com.tasklane.ui.actions.DetachSubtaskAction"/>
+
         <group id="Tasklane.ContextMenu" popup="true">
             <reference ref="Tasklane.NewTask"/>
+            <reference ref="Tasklane.AddSubtask"/>
+            <reference ref="Tasklane.DetachSubtask"/>
             <reference ref="Tasklane.EditTask"/>
             <reference ref="Tasklane.ToggleComplete"/>
             <reference ref="Tasklane.ToggleBookmark"/>

@@ -64,6 +64,22 @@ internal class NewTaskAction : PanelAction() {
     }
 }
 
+internal class AddSubtaskAction : PanelAction() {
+    override fun update(e: AnActionEvent) {
+        val panel = tasksPanelOf(e)
+        e.presentation.isEnabled = panel?.isSelectionEditable() == true && panel.selectedTasks().size == 1
+    }
+    override fun actionPerformed(e: AnActionEvent) { tasksPanelOf(e)?.createSubtask() }
+}
+
+internal class DetachSubtaskAction : PanelAction() {
+    override fun update(e: AnActionEvent) {
+        val panel = tasksPanelOf(e)
+        e.presentation.isEnabled = panel?.isSelectionEditable() == true && panel.selectedTasks().singleOrNull()?.parentId != null
+    }
+    override fun actionPerformed(e: AnActionEvent) { tasksPanelOf(e)?.detachSelected() }
+}
+
 internal class EditTaskAction : PanelAction() {
     override fun update(e: AnActionEvent) {
         val panel = panelOf(e)

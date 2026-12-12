@@ -3,6 +3,7 @@ package com.tasklane.ui.toolwindow
 import com.tasklane.domain.model.GroupKey
 import com.tasklane.domain.model.Task
 import com.tasklane.paging.Cursor
+import com.tasklane.paging.ChildProgress
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.MutableTreeNode
@@ -24,7 +25,7 @@ internal sealed interface Row {
         override val key: Any get() = group
     }
 
-    class OfTask(val task: Task, val done: Boolean) : Row {
+    class OfTask(val task: Task, val done: Boolean, val progress: ChildProgress? = null) : Row {
         override val key: Any get() = task.id
     }
 
@@ -128,14 +129,14 @@ internal object TreeSync {
 
     private fun create(row: Row): MutableTreeNode = when (row) {
         is Row.OfGroup -> GroupNode(row.group, row.size)
-        is Row.OfTask -> TaskNode(row.task, row.done)
+        is Row.OfTask -> TaskNode(row.task, row.done, row.progress)
         is Row.OfEmpty -> EmptyGroupNode(row.text)
         is Row.OfMore -> MoreNode(row.direction, row.remaining, row.cursor)
     }
 
     private fun update(node: DefaultMutableTreeNode, row: Row): Boolean = when {
         node is GroupNode && row is Row.OfGroup -> node.update(row.size)
-        node is TaskNode && row is Row.OfTask -> node.update(row.task, row.done)
+        node is TaskNode && row is Row.OfTask -> node.update(row.task, row.done, row.progress)
         node is MoreNode && row is Row.OfMore -> node.update(row.remaining, row.cursor)
         else -> false
     }

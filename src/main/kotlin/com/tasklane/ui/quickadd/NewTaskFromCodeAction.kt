@@ -73,6 +73,7 @@ internal class NewTaskFromCodeAction : DumbAwareAction() {
                 tags = dialog.tags,
                 dueDate = dialog.dueDate,
                 anchors = dialog.anchors,
+                parentId = dialog.parentId,
             ),
         )
     }

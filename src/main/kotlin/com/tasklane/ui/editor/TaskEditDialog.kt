@@ -25,6 +25,7 @@ import com.tasklane.domain.model.DuePreset
 import com.tasklane.domain.model.PriorityId
 import com.tasklane.domain.model.RepoKey
 import com.tasklane.domain.model.StateId
+import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TaskPriority
 import com.tasklane.domain.model.TaskState
 import com.tasklane.domain.model.TasklaneConfig
@@ -103,6 +104,8 @@ internal class TaskEditDialog(
      * que esa deducción falla: crear desde el editor, que nace con la selección ya escrita.
      */
     private val isNew: Boolean = initialBody.isEmpty(),
+    initialParentId: TaskId? = null,
+    editingTaskId: TaskId? = null,
 ) : DialogWrapper(project) {
 
     /**
@@ -170,6 +173,7 @@ internal class TaskEditDialog(
      * escriban a mano. Ver [AnchorChipsField].
      */
     private val anchorsField = AnchorChipsField(project, initialAnchors, disposable)
+    private val parentField = ParentTaskField(project, repo, initialParentId, editingTaskId)
 
     init {
         title = TasklaneBundle.message(
@@ -277,6 +281,10 @@ internal class TaskEditDialog(
         // es donde se escribe una nueva. Ver [AnchorChipsField].
         add(label("dialog.task.code", anchorsField), at(0, 4, 1.0, width = 3))
         add(anchorsField, at(0, 5, 1.0, width = 3))
+        if (!isNote) {
+            add(label("dialog.task.parent", parentField), at(0, 6, 1.0, width = 3))
+            add(parentField, at(0, 7, 1.0, width = 3))
+        }
     }
 
     /**
@@ -328,7 +336,7 @@ internal class TaskEditDialog(
         if (body.isEmpty()) {
             ValidationInfo(TasklaneBundle.message(if (isNote) "dialog.note.empty" else "dialog.task.empty"), bodyField.component)
         } else {
-            anchorsField.commitPending()
+            anchorsField.commitPending() ?: if (isNote) null else parentField.validateSelection()
         }
 
     val body: String
@@ -349,6 +357,7 @@ internal class TaskEditDialog(
             ?: tagsField.tags
 
     val anchors: List<CodeAnchor> get() = anchorsField.anchors
+    val parentId: TaskId? get() = if (isNote) null else parentField.parentId
 
     // ------------------------------------------------------------- vencimiento
 
