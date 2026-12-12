@@ -97,10 +97,24 @@ object TaskExporter {
             number = 0
         }
 
-        fun task(task: Task) {
+        fun task(task: Task) = task(task, 0)
+
+        fun task(task: Task, depth: Int) {
+            require(depth >= 0)
             if (!opened) open()
             val day = day
-            if (day != null) out.appendNumbered(++number, task) else out.appendTask(task, config, format)
+            if (depth > 0) {
+                val text = buildString { appendTask(task, config, format) }
+                val indent = INDENT.repeat(depth)
+                for (line in text.lineSequence().dropLastEmpty()) {
+                    if (line.isNotEmpty()) out.append(indent).append(line)
+                    out.append('\n')
+                }
+            } else if (day != null) {
+                out.appendNumbered(++number, task)
+            } else {
+                out.appendTask(task, config, format)
+            }
             written++
         }
 
@@ -112,6 +126,17 @@ object TaskExporter {
                 out.append('\n')
             }
         }
+    }
+
+    private fun Sequence<String>.dropLastEmpty(): Sequence<String> = sequence {
+        val iterator = iterator()
+        if (!iterator.hasNext()) return@sequence
+        var previous = iterator.next()
+        while (iterator.hasNext()) {
+            yield(previous)
+            previous = iterator.next()
+        }
+        if (previous.isNotEmpty()) yield(previous)
     }
 
     private fun Appendable.appendLine(text: CharSequence = ""): Appendable = append(text).append('\n')

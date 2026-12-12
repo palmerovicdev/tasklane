@@ -64,6 +64,7 @@ import com.tasklane.domain.model.TagCount
 import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskFilter
 import com.tasklane.domain.model.TaskId
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.model.TasklaneSnapshot
 import com.tasklane.paging.MemoryPager
 import com.tasklane.paging.PageQuery
@@ -849,8 +850,22 @@ class TaskService(
         return pager.page(PageQuery(stateId, limit = limit)).items.take(limit) to total
     }
 
+    /** Run an import against one consistent configuration and publish only after commit. */
+    internal fun <T> withAtomicImport(repo: RepoKey, block: (TaskStore, TasklaneConfig) -> T): T = synchronized(gate) {
+        val target = checkNotNull(store) { "Task storage is unavailable." }
+        check(!target.readOnly && !recovering && !damaged && !isReadOnly(repo) && !migrationPending(repo)) { "Task storage is read-only." }
+        val result = target.write { block(target, _snapshot.value.config) }
+        _snapshot.value = _snapshot.value.touched()
+        result
+    }
+
     /** Una tarea por id. La pide la ventana para saber si una petición de enseñar es suya. */
     fun task(id: TaskId): Task? = store?.task(id)
+
+    internal fun hierarchyConfigurationProblem(config: TasklaneConfig, reassign: Map<StateId, StateId>): String? =
+        synchronized(gate) {
+            store?.hierarchyConfigurationProblem(_snapshot.value.config, config, reassign, Instant.now())
+        }
 
     /**
      * ¿Le quedan tareas a este repositorio en la base?
@@ -1607,7 +1622,15 @@ class TaskService(
                         // demás, ni dejar la marca de «importando» puesta para siempre.
                         // Lo ya confirmado sigue confirmado: WAL no deshace tandas.
                         runCatching { importRepo(repo, indicator) }
-                            .onFailure { thisLogger().warn("Tasklane: fallo importando $repo", it) }
+                            .onFailure {
+                                if (it is ControlFlowException || it is CancellationException) throw it
+                                thisLogger().warn("Tasklane: fallo importando $repo", it)
+                                notify(
+                                    TasklaneBundle.message("notification.hierarchy.title"),
+                                    TasklaneBundle.message("migrate.failed", repo.value, it.message.orEmpty()),
+                                    NotificationType.WARNING,
+                                )
+                            }
                     }
                 }
 
@@ -1642,6 +1665,7 @@ class TaskService(
         }
         val result = outcome.result
         val written = outcome.written
+        notifyHierarchyRepairs(outcome.repaired)
 
         when (result) {
             is TasksXmlReader.Result.Done -> {
@@ -1689,13 +1713,18 @@ class TaskService(
         val backup = layout.backupFile(repo)
         var recovered = 0
         if (written == 0 && Files.exists(backup)) {
-            val config = _snapshot.value.config
-            TasksXmlReader.read(backup, repo) { chunk ->
-                store.write {
-                    store.importBatch(chunk, config)
-                    recovered += chunk.size
-                }
+            val outcome = TaskImport.run(store, backup, repo, _snapshot.value.config, ::nowMillis)
+            if (outcome.result is TasksXmlReader.Result.FutureVersion) {
+                readOnly += repo
+                notify(
+                    TasklaneBundle.message("notification.readOnly.title"),
+                    TasklaneBundle.message("notification.readOnly.content", outcome.result.version),
+                    NotificationType.WARNING,
+                )
+                return
             }
+            recovered = outcome.written
+            notifyHierarchyRepairs(outcome.repaired)
         }
         val quarantined = runCatching {
             val target = layout.corruptFile(repo, nowMillis())
@@ -1713,6 +1742,15 @@ class TaskService(
             TasklaneBundle.message("notification.corrupt.title"),
             quarantined?.let { "$head ${TasklaneBundle.message("notification.corrupt.quarantined", it)}" } ?: head,
             NotificationType.ERROR,
+        )
+    }
+
+    private fun notifyHierarchyRepairs(count: Int) {
+        if (count <= 0) return
+        notify(
+            TasklaneBundle.message("notification.hierarchy.title"),
+            TasklaneBundle.message("notification.hierarchy.repaired", count),
+            NotificationType.WARNING,
         )
     }
 
