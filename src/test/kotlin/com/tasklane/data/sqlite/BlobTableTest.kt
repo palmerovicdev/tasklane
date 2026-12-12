@@ -40,6 +40,18 @@ class BlobTableTest {
     private fun TaskStore.put(vararg tasks: Task) = apply(CONFIG, listOf(Mutation.Upsert(tasks.toList())))
 
     @Test
+    fun `import checks blob registration in the current transaction`() = withStore { store, _ ->
+        val id = sha('a')
+        assertFalse(store.hasRecordedBlob(REPO, id))
+        store.write {
+            store.recordBlob(REPO, blob('a'), now.toEpochMilli())
+            assertTrue(store.hasRecordedBlob(REPO, id))
+            assertFalse(store.hasRecordedBlob(other, id))
+        }
+        assertTrue(store.hasRecordedBlob(REPO, id))
+    }
+
+    @Test
     fun `lo que se apunta vuelve a salir como candidato`() = withStore { store, _ ->
         store.recordBlob(REPO, blob('a'), now.toEpochMilli())
 
@@ -215,16 +227,10 @@ class BlobTableTest {
         assertEquals(null, store.chore("blob.fsck:root"))
     }
 
-    /**
-     * **Las tablas de la Fase 4 entran sin subir la versión del esquema**, y eso es una
-     * decisión, no un descuido: subirla dejaría en **solo lectura** cualquier proyecto
-     * abierto después con una versión anterior del plugin — se bloquearía editar tareas
-     * para proteger dos tablas que la reconciliación sabe reconstruir. Ver el KDoc de
-     * [TaskSchema.VERSION].
-     */
+    /** The hierarchy schema version must not prevent normal blob and chore writes. */
     @Test
-    fun `las tablas nuevas no suben la version del esquema`() = withStore { store, db ->
-        assertEquals(1, TaskSchema.VERSION)
+    fun `blob tables work with the hierarchy schema version`() = withStore { store, db ->
+        assertEquals(2, TaskSchema.VERSION)
         assertEquals(TaskSchema.VERSION, db.version)
         assertFalse(db.readOnly)
 

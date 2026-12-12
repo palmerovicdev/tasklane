@@ -251,6 +251,12 @@ internal class TaskDb private constructor(
                 if (!future) {
                     for (pragma in TaskSchema.PRAGMAS) writer.execute(pragma)
                     writer.transaction {
+                        val hadHierarchyCounter = writer.count(
+                            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'hierarchy_counter'",
+                        ) > 0
+                        val hadChildProgress = writer.count(
+                            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'child_progress'",
+                        ) > 0
                         for (ddl in TaskSchema.DDL) writer.execute(ddl.trimIndent())
                         // En la misma transacción que el DDL: o la base queda con todas
                         // sus columnas o se vuelve a intentar entera en la próxima apertura.
@@ -258,6 +264,11 @@ internal class TaskDb private constructor(
                             val present = writer.rows("PRAGMA table_info($table)") { it.getString(1) }
                             if (column !in present) writer.execute(alter)
                         }
+                        writer.execute("CREATE INDEX IF NOT EXISTS task_by_parent_id ON task(parent_id, repo)")
+                        for (ddl in TaskSchema.HIERARCHY_DDL) writer.execute(ddl.trimIndent())
+                        if (!hadHierarchyCounter) writer.execute(TaskSchema.HIERARCHY_RECOUNT.trimIndent())
+                        for (ddl in TaskSchema.CHILD_PROGRESS_DDL) writer.execute(ddl.trimIndent())
+                        if (!hadChildProgress) writer.execute(TaskSchema.CHILD_PROGRESS_RECOUNT.trimIndent())
                         // Después del DDL y no antes: si la creación falla a medias, la
                         // base se queda en la versión 0 y el siguiente arranque la vuelve a
                         // intentar en vez de darla por buena a medio hacer.

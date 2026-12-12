@@ -73,6 +73,7 @@ internal class TasksXmlWriter(output: OutputStream, repo: RepoKey) : AutoCloseab
         task.dueDate?.let { attribute("dueDate", it.toEpochMilli().toString()) }
         // Sólo cuando es cierto, igual que el códec: ver `TasksCodec.encode`.
         if (task.bookmarked) attribute("bookmarked", "true")
+        task.parentId?.let { attribute("parentId", it.value) }
         for ((k, v) in task.extra) if (k !in TasksCodec.KNOWN_ATTRS && isName(k)) attribute(k, v)
         out.write(">\n")
 

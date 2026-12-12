@@ -48,6 +48,8 @@ data class Task(
      * que abrir el proyecto con una versión vieja no borre datos futuros.
      */
     val extra: Map<String, String> = emptyMap(),
+    /** Parent task ID, or null when this task is a root. */
+    val parentId: TaskId? = null,
 ) {
     /**
      * Dónde empieza y acaba el título dentro de [body]: la primera línea con texto,

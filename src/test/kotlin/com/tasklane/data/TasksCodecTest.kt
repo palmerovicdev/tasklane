@@ -17,6 +17,24 @@ class TasksCodecTest {
     private val repo = RepoKey.ROOT
     private val now = Instant.parse("2026-09-13T10:00:00Z")
 
+    @Test
+    fun `hierarchy exports use a version that older plugins cannot rewrite`() {
+        val parent = TaskId("parent")
+        val encoded = TasksCodec.encode(repo, listOf(task().copy(parentId = parent)))
+        assertEquals("2", encoded.getAttributeValue("version"))
+        assertEquals(parent, TasksCodec.decode(encoded, repo).tasks.single().parentId)
+    }
+
+    @Test
+    fun `previous version task XML remains readable`() {
+        val original = task()
+        val encoded = TasksCodec.encode(repo, listOf(original)).setAttribute("version", "1")
+        val decoded = TasksCodec.decode(encoded, repo)
+        assertEquals(1, decoded.version)
+        assertEquals(original.id, decoded.tasks.single().id)
+        assertEquals(original.body, decoded.tasks.single().body)
+    }
+
     private fun task(body: String = "hola\nsegunda linea") = Task(
         id = TaskId("abc"),
         repo = repo,

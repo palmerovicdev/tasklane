@@ -76,6 +76,9 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
      */
     private val lock = ReentrantLock()
 
+    /** True only while the current thread owns this connection's transaction. */
+    val inTransaction: Boolean get() = lock.isHeldByCurrentThread
+
     fun execute(sql: String) = locked {
         val statement = connection.createStatement()
         try {

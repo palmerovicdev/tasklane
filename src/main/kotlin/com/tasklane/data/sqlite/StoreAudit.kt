@@ -72,6 +72,34 @@ internal object StoreAudit {
         )
         if (counted > 0) problems += "$counted contadores de estado no cuadran con las tareas"
 
+        val hierarchyCounts = sql.count(
+            """SELECT count(*) FROM (
+                SELECT repo, state, count(*), sum(completed_at = ${TaskSchema.NO_DATE}), sum(bookmarked)
+                FROM task WHERE parent_id <> '' GROUP BY repo, state
+                EXCEPT SELECT repo, state, n, n_open, n_marked FROM hierarchy_counter WHERE n <> 0
+            )""".trimIndent(),
+        ) + sql.count(
+            """SELECT count(*) FROM (
+                SELECT repo, state, n, n_open, n_marked FROM hierarchy_counter WHERE n <> 0
+                EXCEPT SELECT repo, state, count(*), sum(completed_at = ${TaskSchema.NO_DATE}), sum(bookmarked)
+                FROM task WHERE parent_id <> '' GROUP BY repo, state
+            )""".trimIndent(),
+        )
+        if (hierarchyCounts > 0) problems += "$hierarchyCounts hierarchy counters do not match tasks"
+
+        val progressCounts = sql.count(
+            """SELECT count(*) FROM (
+                SELECT parent_id, count(*), sum(state_terminal) FROM task WHERE parent_id <> '' GROUP BY parent_id
+                EXCEPT SELECT parent_id, n, n_done FROM child_progress WHERE n <> 0
+            )""".trimIndent(),
+        ) + sql.count(
+            """SELECT count(*) FROM (
+                SELECT parent_id, n, n_done FROM child_progress WHERE n <> 0
+                EXCEPT SELECT parent_id, count(*), sum(state_terminal) FROM task WHERE parent_id <> '' GROUP BY parent_id
+            )""".trimIndent(),
+        )
+        if (progressCounts > 0) problems += "$progressCounts child progress counters do not match tasks"
+
         val prioritized = sql.count(
             """
             SELECT count(*) FROM (
@@ -137,6 +165,10 @@ internal object StoreAudit {
               FROM task GROUP BY repo, state
             """.trimIndent(),
         )
+        sql.execute("DELETE FROM hierarchy_counter")
+        sql.execute(TaskSchema.HIERARCHY_RECOUNT.trimIndent())
+        sql.execute("DELETE FROM child_progress")
+        sql.execute(TaskSchema.CHILD_PROGRESS_RECOUNT.trimIndent())
         sql.execute("DELETE FROM priority_counter")
         sql.execute("INSERT INTO priority_counter (repo, priority, n) SELECT repo, priority, count(*) FROM task GROUP BY repo, priority")
 

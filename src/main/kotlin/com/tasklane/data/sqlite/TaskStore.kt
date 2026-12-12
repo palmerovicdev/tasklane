@@ -88,6 +88,23 @@ internal class TaskStore(private val db: TaskDb) {
         return hydrate(out)
     }
 
+    /** Direct children, bounded for undo capture. Read from the active write transaction. */
+    fun childrenOf(parents: Collection<TaskId>, limit: Int): List<Task> {
+        if (parents.isEmpty() || limit <= 0) return emptyList()
+        val out = ArrayList<Task>()
+        for (chunk in parents.distinct().chunked(Sql.MAX_VARIABLES - 1)) {
+            val remaining = limit - out.size
+            if (remaining <= 0) break
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            out += sql.rows(
+                "SELECT ${TaskRows.COLUMNS} FROM task WHERE parent_id IN (${Sql.placeholders(chunk.size)}) LIMIT ?",
+                *params, remaining,
+                read = TaskRows::read,
+            )
+        }
+        return hydrate(out)
+    }
+
     /**
      * Les pone las etiquetas y las anclas a un puñado de tareas con **dos** consultas,
      * no con dos por tarea. Es la diferencia entre una página de cincuenta filas que
@@ -202,10 +219,115 @@ internal class TaskStore(private val db: TaskDb) {
                     }
                 }
             }
+            val changed = mutations.asSequence().filterIsInstance<Mutation.Upsert>()
+                .flatMap { it.tasks.asSequence() }.map { it.id }.toList()
+            val hierarchy = HierarchyGuard(sql)
+            hierarchy.validate(changed)
+            if (mutations.any { it is Mutation.Reassign || it is Mutation.Renormalize || it is Mutation.Unpark }) {
+                hierarchy.validateStates()
+            }
             deltas.flush(sql)
             Applied(rows, parked)
         }
     }
+
+    /** Import only: the caller must own a transaction and validate before committing it. */
+    internal fun applyImportUnchecked(config: TasklaneConfig, tasks: List<Task>) {
+        check(sql.inTransaction && !db.readOnly) { "Import writes require an active writable transaction." }
+        if (tasks.isEmpty()) return
+        val deltas = Deltas()
+        upsertAll(tasks, config, deltas)
+        deltas.flush(sql)
+    }
+
+    /** Preserve imported rows as roots when their parent is missing, a note, or in another repository. */
+    internal fun detachMissingParents(ids: List<TaskId>): Int {
+        check(sql.inTransaction && !db.readOnly) { "Import repair requires an active writable transaction." }
+        var detached = 0
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES - 2)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            val holes = Sql.placeholders(chunk.size)
+            val before = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            sql.update(
+                "UPDATE task SET parent_id = '' WHERE id IN ($holes) " +
+                    "AND parent_id <> '' AND (state = ? OR NOT EXISTS " +
+                    "(SELECT 1 FROM task parent WHERE parent.id = task.parent_id " +
+                    "AND parent.repo = task.repo AND parent.state <> ?))",
+                *params, TasklaneConfig.NOTE.value, TasklaneConfig.NOTE.value,
+            )
+            val after = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            detached += before - after
+        }
+        return detached
+    }
+
+    /** Repair imported relationships without deleting tasks or changing their state. */
+    internal fun repairImportedHierarchy(ids: List<TaskId>): Int {
+        check(sql.inTransaction && !db.readOnly) { "Import repair requires an active writable transaction." }
+        var repaired = 0
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            val holes = Sql.placeholders(chunk.size)
+            val before = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            detachMissingParents(chunk)
+            sql.update(
+                "UPDATE task SET parent_id = '' WHERE id IN ($holes) AND parent_id <> '' AND state_terminal = 0 " +
+                    "AND EXISTS (SELECT 1 FROM task parent WHERE parent.id = task.parent_id AND parent.state_terminal = 1)",
+                *params,
+            )
+            val linked = sql.rows("SELECT id, parent_id FROM task WHERE id IN ($holes) AND parent_id <> '' ORDER BY id", *params) {
+                it.getString(0).orEmpty() to it.getString(1).orEmpty()
+            }
+            for ((id, parent) in linked) {
+                val cycle = sql.count(
+                    """WITH RECURSIVE ancestors(id, parent_id) AS (
+                        SELECT id, parent_id FROM task WHERE id = ?
+                        UNION
+                        SELECT p.id, p.parent_id FROM task p JOIN ancestors a ON p.id = a.parent_id
+                        WHERE a.parent_id <> ''
+                    ) SELECT count(*) FROM ancestors WHERE id = ?""".trimIndent(),
+                    parent, id,
+                )
+                if (cycle != 0) sql.update("UPDATE task SET parent_id = '' WHERE id = ?", id)
+            }
+            val after = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            repaired += before - after
+        }
+        return repaired
+    }
+
+    internal fun validateHierarchy(ids: List<TaskId>) {
+        check(sql.inTransaction && !db.readOnly) { "Import validation requires an active writable transaction." }
+        HierarchyGuard(sql).validate(ids)
+    }
+
+    /** Simulate state settings in a transaction that is always rolled back. */
+    internal fun hierarchyConfigurationProblem(
+        before: TasklaneConfig,
+        after: TasklaneConfig,
+        reassign: Map<StateId, StateId>,
+        at: Instant,
+    ): String? {
+        val oldStates = before.states.associate { it.id to it.terminal }
+        val newStates = after.states.associate { it.id to it.terminal }
+        if (reassign.isEmpty() && oldStates == newStates && before.defaultState.id == after.defaultState.id) return null
+        if (sql.first("SELECT 1 FROM child_progress WHERE n > 0 LIMIT 1") { true } == null) return null
+        return try {
+            write {
+                for ((from, to) in reassign) {
+                    if (from != to) apply(before, listOf(Mutation.Reassign(from, to, at)))
+                }
+                apply(after.normalized(), listOf(Mutation.Renormalize(before)))
+                throw ConfigurationProbeRollback()
+            }
+        } catch (_: ConfigurationProbeRollback) {
+            null
+        } catch (e: HierarchyViolation) {
+            e.message
+        }
+    }
+
+    private class ConfigurationProbeRollback : RuntimeException(null, null, false, false)
 
     // ----------------------------------------------------------------- fila a fila
 
@@ -328,6 +450,8 @@ internal class TaskStore(private val db: TaskDb) {
         for (id in ids) {
             onRow()
             val old = previous(id) ?: continue
+            // Preserve direct children as roots; descendants remain attached to them.
+            sql.update("UPDATE task SET parent_id = '' WHERE parent_id = ?", id.value)
             ftsDelete(old)
             deltas.remove(old)
             // `ON DELETE CASCADE` se lleva tag, anchor y blob_ref; el índice de texto
@@ -1076,11 +1200,11 @@ internal class TaskStore(private val db: TaskDb) {
             path,
         ) {
             TaskRows.read(it) to CodeAnchor(
-                path = it.getString(13).orEmpty(),
-                line = it.getInt(14),
-                column = it.getInt(15),
-                text = it.getString(16).orEmpty(),
-                span = it.getInt(17),
+                path = it.getString(TaskRows.COLUMN_COUNT).orEmpty(),
+                line = it.getInt(TaskRows.COLUMN_COUNT + 1),
+                column = it.getInt(TaskRows.COLUMN_COUNT + 2),
+                text = it.getString(TaskRows.COLUMN_COUNT + 3).orEmpty(),
+                span = it.getInt(TaskRows.COLUMN_COUNT + 4),
             )
         }
         if (rows.isEmpty()) return emptyList()
@@ -1250,6 +1374,10 @@ internal class TaskStore(private val db: TaskDb) {
         blob.createdAt.toEpochMilli(),
         at,
     )
+
+    /** Read through the writer so an import can see a blob recorded in its transaction. */
+    internal fun hasRecordedBlob(repo: RepoKey, id: AttachmentId): Boolean =
+        sql.count("SELECT count(*) FROM blob WHERE repo = ? AND id = ? AND missing = 0", repo.value, id.value) > 0
 
     /**
      * Los candidatos a recoger: los que nadie nombra y llevan más de la gracia escritos.

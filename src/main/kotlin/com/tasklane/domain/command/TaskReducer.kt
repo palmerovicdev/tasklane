@@ -159,6 +159,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                         tags = clean(command.tags),
                         dueDate = command.dueDate.takeUnless { note },
                         anchors = command.anchors.distinct(),
+                        parentId = command.parentId,
                     ),
                 )
             }
@@ -223,6 +224,10 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 }
                 command.anchors?.distinct()?.takeIf { it != next.anchors }?.let {
                     next = next.copy(anchors = it)
+                }
+                command.parentId?.let { parent ->
+                    val id = parent.orElse(null)
+                    if (id != next.parentId) next = next.copy(parentId = id)
                 }
                 // `updatedAt` una sola vez y sólo si algo cambió de verdad: seis
                 // comandos seguidos la tocaban seis veces, y un diálogo aceptado sin
@@ -526,6 +531,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             anchors = back(now.anchors, before.anchors, after.anchors),
             dueDate = back(now.dueDate, before.dueDate, after.dueDate),
             bookmarked = back(now.bookmarked, before.bookmarked, after.bookmarked),
+            parentId = back(now.parentId, before.parentId, after.parentId),
             extra = extra,
         )
         return if (next == now) now else next

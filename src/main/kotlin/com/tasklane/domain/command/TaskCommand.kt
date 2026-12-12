@@ -45,6 +45,7 @@ sealed interface TaskCommand {
          * `null` == uno nuevo, que es lo que quiere todo lo demás.
          */
         val id: TaskId? = null,
+        val parentId: TaskId? = null,
     ) : RepoScoped
 
     /**
@@ -90,6 +91,7 @@ sealed interface TaskCommand {
         val tags: List<String>? = null,
         val dueDate: Optional<Instant>? = null,
         val anchors: List<CodeAnchor>? = null,
+        val parentId: Optional<TaskId>? = null,
     ) : RepoScoped
 
     data class ChangeState(override val repo: RepoKey, val id: TaskId, val stateId: StateId) : RepoScoped

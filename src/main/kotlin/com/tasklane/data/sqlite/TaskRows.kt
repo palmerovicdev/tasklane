@@ -34,12 +34,15 @@ internal object TaskRows {
     /** Las columnas que hacen falta para reconstruir una tarea, en orden de lectura. */
     private val COLUMN_NAMES = listOf(
         "seq", "id", "repo", "body", "state", "priority", "ord", "created_at", "updated_at",
-        "completed_at", "due_date", "bookmarked", "extra",
+        "completed_at", "due_date", "bookmarked", "extra", "parent_id",
     )
+
+    /** Number of columns selected by COLUMNS and columns(alias). */
+    const val COLUMN_COUNT = 14
 
     const val COLUMNS =
         "seq, id, repo, body, state, priority, ord, created_at, updated_at, completed_at, due_date, " +
-            "bookmarked, extra"
+            "bookmarked, extra, parent_id"
 
     /**
      * Las mismas, cualificadas con un alias de tabla.
@@ -60,8 +63,8 @@ internal object TaskRows {
         INSERT INTO task (
           seq, id, repo, title, body, tags_text, files_text, state, priority, priority_rank, state_terminal,
           sort_date, undated, ord, created_at, updated_at, completed_at, due_date, bookmarked,
-          has_link, has_image, has_anchor, has_tag, extra
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          has_link, has_image, has_anchor, has_tag, extra, parent_id
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     """
 
     /** Lo mismo, tolerando que la fila ya existiera. Es el camino de una edición. */
@@ -76,11 +79,11 @@ internal object TaskRows {
           completed_at = excluded.completed_at, due_date = excluded.due_date,
           bookmarked = excluded.bookmarked, has_link = excluded.has_link,
           has_image = excluded.has_image, has_anchor = excluded.has_anchor,
-          has_tag = excluded.has_tag, extra = excluded.extra
+          has_tag = excluded.has_tag, extra = excluded.extra, parent_id = excluded.parent_id
     """
 
-    /** Cuántos `?` llevan [INSERT_NEW] y [UPSERT]: el `seq` y las veintitrés columnas. */
-    const val INSERT_PARAMS = 24
+    /** Cuántos `?` llevan [INSERT_NEW] y [UPSERT]: el `seq` y las veinticuatro columnas. */
+    const val INSERT_PARAMS = 25
 
     /** Los parámetros de [INSERT_NEW] para una tarea, en su orden. */
     fun values(seq: Long, task: Task, config: TasklaneConfig): Array<Any> = arrayOf(
@@ -108,6 +111,7 @@ internal object TaskRows {
         if (task.anchors.isNotEmpty()) 1 else 0,
         if (task.tags.isNotEmpty()) 1 else 0,
         encodeExtra(task.extra),
+        task.parentId?.value.orEmpty(),
     )
 
     /**
@@ -131,6 +135,7 @@ internal object TaskRows {
             dueDate = instant(rows.getLong(10)),
             bookmarked = rows.getInt(11) != 0,
             extra = decodeExtra(rows.getString(12).orEmpty()),
+            parentId = rows.getString(13)?.takeIf(String::isNotEmpty)?.let(::TaskId),
         )
     }
 
