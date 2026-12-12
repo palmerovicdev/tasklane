@@ -40,6 +40,29 @@ internal interface TaskPager {
      */
     fun counts(): Map<StateId, Int>
 
+    /** Which of these tasks have direct children, without loading the children. */
+    fun childProgress(ids: Collection<TaskId>): Map<TaskId, ChildProgress> = emptyMap()
+
+    fun parentsWithChildren(ids: Collection<TaskId>): Set<TaskId> = childProgress(ids).keys
+
+    /** A bounded first window of children, independent of state and view filters. */
+    fun children(parent: TaskId, limit: Int, preferred: TaskId? = null): TaskPage = TaskPage(emptyList())
+
+    /** A keyset page of children, used when exporting complete hierarchies. */
+    fun childPage(parent: TaskId, limit: Int, after: Cursor? = null): ChildPage = ChildPage(emptyList())
+
+    /** Root-to-task path; missing IDs return an empty list. */
+    fun path(id: TaskId): List<TaskId> = listOf(id)
+
+    /** Branches to open for the active search, if any. */
+    fun suggestedExpansion(): Set<TaskId> = emptySet()
+
+    /** Whether a visible group includes a parent whose children would be detached. */
+    fun containsParents(query: PageQuery): Boolean = false
+
+    /** The task's own configured state, not the state of its ancestor's tab. */
+    fun terminal(task: Task): Boolean = false
+
     /**
      * Las cabeceras de un estado, en el orden en que se pintan, con su cuenta.
      *
@@ -143,6 +166,9 @@ internal interface Cursor
 /** Una cabecera: la clave del grupo y cuántas tareas hay debajo. */
 internal data class GroupOutline(val key: GroupKey, val size: Int)
 
+/** Direct child totals; done follows configured terminal states. */
+internal data class ChildProgress(val done: Int, val total: Int)
+
 /**
  * Qué trozo de la lista se pide.
  *
@@ -177,6 +203,8 @@ internal data class TaskPage(
     val before: Before? = null,
     val after: Int = 0,
 )
+
+internal data class ChildPage(val items: List<Task>, val next: Cursor? = null)
 
 /** La ventana que hay que abrir para que una tarea se vea. Ver [TaskPager.reveal]. */
 internal data class Reveal(val group: GroupKey?, val from: Cursor?, val size: Int)

@@ -771,10 +771,19 @@ class TaskService(
             // Buscando, el universo son los doscientos aciertos que devolvió FTS5, y el
             // alcance ya lo aplicó el índice: si el usuario pidió «todos los
             // repositorios», los de fuera del activo tienen que poder salir.
-            found.active -> MemoryPager(found.tasks, snapshot.config, found, filter, now)
+            found.active -> {
+                val (context, expanded) = HierarchyContext.filtered(found, filter, now, store::tasks)
+                val hierarchy = SqlitePager(db.reader, snapshot.activeRepo, snapshot.config, TaskFilter.ALL, now, detach = db::openReader)
+                MemoryPager(context.tasks, snapshot.config, context, TaskFilter.ALL, now,
+                    hierarchical = true, hierarchySource = hierarchy, openOnSearch = expanded)
+            }
 
-            filter == TaskFilter.OVERDUE ->
-                MemoryPager(store.overdue(snapshot.activeRepo, now), snapshot.config, found, filter, now)
+            filter == TaskFilter.OVERDUE -> {
+                val hierarchy = SqlitePager(db.reader, snapshot.activeRepo, snapshot.config, TaskFilter.ALL, now, detach = db::openReader)
+                val (context, expanded) = HierarchyContext.overdue(store.overdue(snapshot.activeRepo, now), store::tasks)
+                MemoryPager(context.tasks, snapshot.config, context, TaskFilter.ALL, now,
+                    hierarchical = true, hierarchySource = hierarchy, openOnSearch = expanded)
+            }
 
             // `detach` es lo que deja a la exportación congelar la lista: ver
             // `TaskPager.snapshot`.
@@ -788,8 +797,18 @@ class TaskService(
                 now,
                 detach = db::openReader,
                 archivedBefore = archivedBefore,
+                rootsOnly = true,
             )
         }
+    }
+
+    /** Resolve a task's root in one recursive query for navigation across state tabs. */
+    internal fun rootTask(id: TaskId): Task? {
+        val db = db ?: return null
+        val snap = _snapshot.value
+        val hierarchy = SqlitePager(db.reader, snap.activeRepo, snap.config, TaskFilter.ALL, Instant.now())
+        val root = hierarchy.path(id).firstOrNull() ?: return null
+        return task(root)
     }
 
     /**

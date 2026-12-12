@@ -79,6 +79,7 @@ internal class SqlitePager(
      * no se puede fechar no se puede dar por viejo. Ver [archiveSql].
      */
     private val archivedBefore: Instant? = null,
+    private val rootsOnly: Boolean = false,
 ) : TaskPager {
 
     /**
@@ -87,6 +88,8 @@ internal class SqlitePager(
      * hay dos cubos, marcadas y no.
      */
     private data class Bucket(val bookmarked: Int, val rank: Int?)
+
+    private data class ChildKey(val bookmarked: Int, val rank: Int, val updated: Long, val id: String) : Cursor
 
     /**
      * Por dónde sigue una página, y cuántas filas quedaron detrás.
@@ -156,9 +159,13 @@ internal class SqlitePager(
             // es mejor que mentir.
             TaskFilter.OVERDUE -> "n"
         }
-        val counted = sql.rows("SELECT state, $column FROM counter WHERE repo = ? AND $column > 0", repo.value) {
+        val all = sql.rows("SELECT state, $column FROM counter WHERE repo = ? AND $column > 0", repo.value) {
             StateId(it.getString(0).orEmpty()) to it.getInt(1)
         }.toMap()
+        val childCounts = if (rootsOnly) sql.rows(
+            "SELECT state, $column FROM hierarchy_counter WHERE repo = ? AND $column > 0", repo.value,
+        ) { StateId(it.getString(0).orEmpty()) to it.getInt(1) }.toMap() else emptyMap()
+        val counted = all.mapValues { (state, count) -> count - (childCounts[state] ?: 0) }.filterValues { it > 0 }
         if (archivedBefore == null) return counted
         // Con archivo, los estados terminales no pueden salir de `counter`, que lo cuenta
         // todo: la pestaña diría «Done 4.213» sobre una lista de doce. Se cuentan con la
@@ -272,9 +279,12 @@ internal class SqlitePager(
      * exactamente eso.
      */
     private fun tagOutline(stateId: StateId): List<GroupOutline> {
+        val source = if (rootsOnly) "tag g JOIN task t ON t.id = g.task_id" else "tag"
+        val alias = if (rootsOnly) "g" else ""
+        val prefix = if (alias.isEmpty()) "" else "$alias."
         val tagged = sql.rows(
-            "SELECT tag, count(*) FROM tag WHERE repo = ? AND state = ?${filterSql("")}${bookmarkedSql("")}" +
-                "${archiveSql(stateId, "")} GROUP BY tag",
+            "SELECT ${prefix}tag, count(*) FROM $source WHERE ${prefix}repo = ? AND ${prefix}state = ?" +
+                "${filterSql(alias)}${bookmarkedSql(alias)}${archiveSql(stateId, alias)} GROUP BY ${prefix}tag",
             *params(repo.value, stateId.value),
         ) { GroupOutline(GroupKey.OfTag(it.getString(0).orEmpty()), it.getInt(1)) }
 
@@ -399,7 +409,7 @@ internal class SqlitePager(
         val sql = open()
         try {
             return sql.transaction {
-                block(SqlitePager(sql, repo, config, filter, now, zone, today, detach = null, archivedBefore))
+                block(SqlitePager(sql, repo, config, filter, now, zone, today, detach = null, archivedBefore, rootsOnly))
             }
         } finally {
             sql.close()
@@ -418,9 +428,10 @@ internal class SqlitePager(
         ) {
             val read = TaskRows.read(it)
             // A mano, lo que ordena es `ord`: es lo que el cursor tiene que llevar.
-            val key = if (isManual(stateId)) read.order else it.getLong(13)
-            Located(read, key, it.getInt(14), it.getInt(15) != 0, it.getLong(13))
+            val key = if (isManual(stateId)) read.order else it.getLong(TaskRows.COLUMN_COUNT)
+            Located(read, key, it.getInt(TaskRows.COLUMN_COUNT + 1), it.getInt(TaskRows.COLUMN_COUNT + 2) != 0, it.getLong(TaskRows.COLUMN_COUNT))
         } ?: return null
+        if (rootsOnly && task.task.parentId != null) return null
         if (!filter.accepts(task.task, now)) return null
         if (isArchived(stateId, task.task)) return null
 
@@ -571,7 +582,7 @@ internal class SqlitePager(
             "SELECT ${TaskRows.columns("t")}, ${clause.sort} FROM ${clause.source} WHERE $where " +
                 "ORDER BY ${clause.sort} DESC, ${clause.tie} DESC LIMIT ?",
             *params.toTypedArray(),
-        ) { Row(TaskRows.read(it), it.getLong(13)) }
+        ) { Row(TaskRows.read(it), it.getLong(TaskRows.COLUMN_COUNT)) }
     }
 
     /**
@@ -616,7 +627,7 @@ internal class SqlitePager(
             "SELECT ${TaskRows.columns("t")}, ${clause.sort} FROM ${clause.source} WHERE $where " +
                 "ORDER BY ${clause.sort} ASC, ${clause.tie} ASC LIMIT ?",
             *params.toTypedArray(),
-        ) { Row(TaskRows.read(it), it.getLong(13)) }
+        ) { Row(TaskRows.read(it), it.getLong(TaskRows.COLUMN_COUNT)) }
     }
 
     /** Cuántas filas tiene un cubo dentro de un grupo, opcionalmente sólo las de más arriba. */
@@ -655,6 +666,98 @@ internal class SqlitePager(
 
     private fun hydrate(tasks: List<Task>): List<Task> = TaskStore.hydrate(sql, tasks)
 
+    override fun childProgress(ids: Collection<TaskId>): Map<TaskId, com.tasklane.paging.ChildProgress> {
+        val result = HashMap<TaskId, com.tasklane.paging.ChildProgress>()
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES)) {
+            val values = chunk.map { it.value as Any }.toTypedArray()
+            val rows = sql.rows(
+                "SELECT parent_id, n_done, n FROM child_progress WHERE parent_id IN (${Sql.placeholders(chunk.size)}) AND n > 0",
+                *values,
+            ) { TaskId(it.getString(0).orEmpty()) to com.tasklane.paging.ChildProgress(it.getInt(1), it.getInt(2)) }
+            result.putAll(rows)
+        }
+        return result
+    }
+
+    override fun children(parent: TaskId, limit: Int, preferred: TaskId?): TaskPage {
+        val count = childProgress(listOf(parent))[parent]?.total ?: 0
+        val bounded = limit.coerceAtLeast(0)
+        val selected = sql.rows(
+            "SELECT ${TaskRows.COLUMNS} FROM task WHERE parent_id = ? " +
+                "ORDER BY bookmarked DESC, priority_rank DESC, updated_at DESC, id DESC LIMIT ?",
+            parent.value, bounded, read = TaskRows::read,
+        ).toMutableList()
+        if (bounded > 0 && preferred != null && selected.none { it.id == preferred }) {
+            val target = sql.first(
+                "SELECT ${TaskRows.COLUMNS} FROM task WHERE parent_id = ? AND id = ?",
+                parent.value, preferred.value, read = TaskRows::read,
+            )
+            if (target != null) {
+                if (selected.size >= bounded) selected.removeAt(selected.lastIndex)
+                selected.add(target)
+            }
+        }
+        return TaskPage(hydrate(selected), after = (count - selected.size).coerceAtLeast(0))
+    }
+
+    override fun childPage(parent: TaskId, limit: Int, after: Cursor?): com.tasklane.paging.ChildPage {
+        if (limit <= 0) return com.tasklane.paging.ChildPage(emptyList())
+        val key = after as? ChildKey
+        val bound = limit.coerceAtMost(TaskPager.EXPORT_CHUNK)
+        val where = if (key == null) "" else " AND (bookmarked, priority_rank, updated_at, id) < (?, ?, ?, ?)"
+        val args = mutableListOf<Any>(parent.value)
+        if (key != null) args.addAll(listOf(key.bookmarked, key.rank, key.updated, key.id))
+        args += bound + 1
+        val rows = sql.rows(
+            "SELECT ${TaskRows.COLUMNS} FROM task WHERE parent_id = ?$where " +
+                "ORDER BY bookmarked DESC, priority_rank DESC, updated_at DESC, id DESC LIMIT ?",
+            *args.toTypedArray(), read = TaskRows::read,
+        )
+        val page = rows.take(bound)
+        val last = page.lastOrNull()
+        val next = if (rows.size > bound && last != null) {
+            ChildKey(if (last.bookmarked) 1 else 0, TaskRows.rankOf(last, config), last.updatedAt.toEpochMilli(), last.id.value)
+        } else null
+        return com.tasklane.paging.ChildPage(hydrate(page), next)
+    }
+
+    override fun path(id: TaskId): List<TaskId> {
+        val links = sql.rows(
+            """WITH RECURSIVE lineage(id, parent_id) AS (
+                SELECT id, parent_id FROM task WHERE id = ?
+                UNION SELECT parent.id, parent.parent_id FROM task parent JOIN lineage child ON parent.id = child.parent_id
+            ) SELECT id, parent_id FROM lineage""".trimIndent(),
+            id.value,
+        ) { TaskId(it.getString(0).orEmpty()) to it.getString(1).orEmpty() }.toMap()
+        val seen = HashSet<TaskId>()
+        val result = ArrayList<TaskId>()
+        var current: TaskId? = id
+        while (current != null && current in links && seen.add(current)) {
+            result += current
+            current = links[current]?.takeIf(String::isNotEmpty)?.let(::TaskId)
+        }
+        return result.asReversed()
+    }
+
+    override fun containsParents(query: PageQuery): Boolean {
+        for (bucket in bucketsOf(query.stateId)) {
+            val clause = clause(query.stateId, bucket, query.group) ?: continue
+            val source = if (clause.alias == "g") {
+                "child_progress p CROSS JOIN task t JOIN tag g ON g.task_id = t.id"
+            } else {
+                "child_progress p CROSS JOIN task t"
+            }
+            val found = sql.first(
+                "SELECT 1 FROM $source WHERE t.id = p.parent_id AND p.n > 0 AND ${clause.where} LIMIT 1",
+                *clause.params.toTypedArray(),
+            ) { true }
+            if (found == true) return true
+        }
+        return false
+    }
+
+    override fun terminal(task: Task): Boolean = config.stateOrDefault(task.stateId).terminal
+
     /**
      * Lo que cierra la tupla del orden, en cada tabla. En `task` es `id`; en la tabla de
      * unión de etiquetas la misma columna se llama `task_id`.
@@ -674,7 +777,8 @@ internal class SqlitePager(
      */
     private fun filterSql(alias: String): String {
         val p = if (alias.isEmpty()) "" else "$alias."
-        return when (filter) {
+        val root = if (!rootsOnly) "" else if (alias == "g") " AND t.parent_id = ''" else " AND ${p}parent_id = ''"
+        return root + when (filter) {
             TaskFilter.ALL, TaskFilter.BOOKMARKED -> ""
             TaskFilter.OPEN -> " AND ${p}completed_at = ${TaskSchema.NO_DATE}"
             TaskFilter.OVERDUE ->

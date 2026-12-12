@@ -45,6 +45,63 @@ import java.time.ZoneId
  */
 class SqlitePagerTest {
 
+    @Test
+    fun `child keyset pages export every child once in visible order`() = withStore { store, db ->
+        val parent = task("parent")
+        val children = (1..13).map { i ->
+            task("child-%02d".format(i), bookmarked = i % 3 == 0,
+                priority = if (i % 2 == 0) TasklaneConfig.HIGH else TasklaneConfig.NORMAL,
+                updatedAt = now.minusSeconds((i % 4).toLong())).copy(parentId = parent.id)
+        }
+        store.apply(StoreFixture.CONFIG, listOf(com.tasklane.domain.command.Mutation.Upsert(listOf(parent) + children)))
+        val pager = SqlitePager(db.reader, REPO, StoreFixture.CONFIG, TaskFilter.ALL, now)
+        val actual = mutableListOf<Task>()
+        var cursor: Cursor? = null
+        do {
+            val page = pager.childPage(parent.id, 3, cursor)
+            actual += page.items
+            cursor = page.next
+        } while (cursor != null)
+
+        assertEquals(pager.children(parent.id, 20).items.map { it.id }, actual.map { it.id })
+        assertEquals(children.size, actual.map { it.id }.toSet().size)
+    }
+
+    @Test
+    fun `child export pages keep a stable snapshot while tasks change`() = withStore { store, db ->
+        val parent = task("parent")
+        val child = task("child").copy(parentId = parent.id)
+        store.apply(StoreFixture.CONFIG, listOf(com.tasklane.domain.command.Mutation.Upsert(listOf(parent, child))))
+        val pager = SqlitePager(db.reader, REPO, StoreFixture.CONFIG, TaskFilter.ALL, now, detach = db::openReader)
+
+        pager.snapshot { frozen ->
+            assertEquals(listOf(child.id), frozen.childPage(parent.id, 1).items.map { it.id })
+            val later = task("later").copy(parentId = parent.id)
+            store.apply(StoreFixture.CONFIG, listOf(com.tasklane.domain.command.Mutation.Upsert(listOf(later))))
+            assertEquals(listOf(child.id), frozen.childPage(parent.id, 10).items.map { it.id })
+        }
+        assertEquals(2, pager.children(parent.id, 10).items.size)
+    }
+
+    @Test
+    fun `hierarchical paging shows only roots and loads children in every state`() = withStore { store, db ->
+        val parent = task("parent")
+        val child = task("child").copy(parentId = parent.id)
+        val completed = task("completed", state = TasklaneConfig.DONE, completedAt = now).copy(parentId = parent.id)
+        val other = task("other")
+        store.apply(StoreFixture.CONFIG, listOf(com.tasklane.domain.command.Mutation.Upsert(listOf(parent, child, completed, other))))
+        val pager = SqlitePager(db.reader, REPO, StoreFixture.CONFIG, TaskFilter.ALL, now, rootsOnly = true)
+
+        assertEquals(2, pager.counts()[TasklaneConfig.TODO])
+        assertEquals(null, pager.counts()[TasklaneConfig.DONE])
+        assertEquals(setOf(parent.id, other.id), pager.page(PageQuery(TasklaneConfig.TODO)).items.map { it.id }.toSet())
+        assertEquals(setOf(parent.id), pager.parentsWithChildren(listOf(parent.id, child.id)))
+        val page = pager.children(parent.id, 1)
+        assertEquals(1, page.items.size)
+        assertEquals(1, page.after)
+        assertEquals(setOf(child.id, completed.id), pager.children(parent.id, 2).items.map { it.id }.toSet())
+    }
+
     private val zone = ZoneId.of("UTC")
     private val today = LocalDate.of(2026, 9, 15)
     private val now: Instant = today.atTime(10, 0).atZone(zone).toInstant()
