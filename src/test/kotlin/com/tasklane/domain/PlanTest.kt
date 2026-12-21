@@ -444,7 +444,7 @@ class PlanTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `un lote no admite crear`() {
-        TaskCommand.Batch(listOf(TaskCommand.Create(repo, "Algo")))
+    fun `un lote no admite mas de un alta`() {
+        TaskCommand.Batch(listOf(TaskCommand.Create(repo, "Algo"), TaskCommand.Create(repo, "Otra")))
     }
 }

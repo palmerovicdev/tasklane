@@ -32,6 +32,9 @@ internal class TaskNode(task: Task, done: Boolean, progress: ChildProgress? = nu
         private set
     val hasChildren: Boolean get() = (childProgress?.total ?: 0) > 0
 
+    /** Whether it hangs from another card, as opposed to a group or the list itself. */
+    val isSubtask: Boolean get() = parent is TaskNode
+
     init {
         isChecked = done
         allowsChildren = true

@@ -64,8 +64,8 @@ internal class NewTaskFromCodeAction : DumbAwareAction() {
             isNew = true,
         )
         if (!dialog.showAndGet()) return
-        service.apply(
-            TaskCommand.Create(
+        service.applyAll(
+            dialog.companions + TaskCommand.Create(
                 repo = repo,
                 body = dialog.body,
                 stateId = dialog.stateId,

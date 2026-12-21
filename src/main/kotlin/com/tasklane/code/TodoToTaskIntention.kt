@@ -61,8 +61,8 @@ internal class TodoToTaskIntention : BaseIntentionAction() {
         )
         if (!dialog.showAndGet()) return
 
-        service.apply(
-            TaskCommand.Create(
+        service.applyAll(
+            dialog.companions + TaskCommand.Create(
                 repo = repo,
                 body = dialog.body,
                 stateId = dialog.stateId,
@@ -70,6 +70,7 @@ internal class TodoToTaskIntention : BaseIntentionAction() {
                 tags = dialog.tags,
                 dueDate = dialog.dueDate,
                 anchors = dialog.anchors,
+                parentId = dialog.parentId,
             ),
         )
     }

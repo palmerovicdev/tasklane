@@ -66,18 +66,34 @@ internal class NewTaskAction : PanelAction() {
 
 internal class AddSubtaskAction : PanelAction() {
     override fun update(e: AnActionEvent) {
-        val panel = tasksPanelOf(e)
-        e.presentation.isEnabled = panel?.isSelectionEditable() == true && panel.selectedTasks().size == 1
+        e.presentation.isEnabled = tasksPanelOf(e)?.canAddSubtask() == true
     }
-    override fun actionPerformed(e: AnActionEvent) { tasksPanelOf(e)?.createSubtask() }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        tasksPanelOf(e)?.createSubtask()
+    }
 }
 
+/** *Make Subtask Of…*: hangs the selection from another task without opening each one. */
+internal class NestTaskAction : PanelAction() {
+    override fun update(e: AnActionEvent) {
+        e.presentation.isEnabled = tasksPanelOf(e)?.canNestSelected() == true
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        tasksPanelOf(e)?.nestSelected()
+    }
+}
+
+/** Hidden in the menu of a task that is already top-level: most are, and it would never apply. */
 internal class DetachSubtaskAction : PanelAction() {
     override fun update(e: AnActionEvent) {
-        val panel = tasksPanelOf(e)
-        e.presentation.isEnabled = panel?.isSelectionEditable() == true && panel.selectedTasks().singleOrNull()?.parentId != null
+        e.presentation.isEnabledAndVisible = tasksPanelOf(e)?.canDetachSelected() == true
     }
-    override fun actionPerformed(e: AnActionEvent) { tasksPanelOf(e)?.detachSelected() }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        tasksPanelOf(e)?.detachSelected()
+    }
 }
 
 internal class EditTaskAction : PanelAction() {

@@ -803,13 +803,23 @@ class TaskService(
         }
     }
 
+    /** Everything under [ids], or only what is still open. The list asks before closing or deleting a parent. */
+    internal fun descendants(ids: Collection<TaskId>, openOnly: Boolean): List<Task> =
+        store?.descendants(ids, openOnly).orEmpty()
+
+    /** The closed tasks among [ids] and everything above them. */
+    internal fun closedLineage(ids: Collection<TaskId>): List<Task> = store?.closedLineage(ids).orEmpty()
+
+    /** From the root down to [id]; empty when it does not exist. */
+    internal fun taskPath(id: TaskId): List<TaskId> {
+        val db = db ?: return emptyList()
+        val snap = _snapshot.value
+        return SqlitePager(db.reader, snap.activeRepo, snap.config, TaskFilter.ALL, Instant.now()).path(id)
+    }
+
     /** Resolve a task's root in one recursive query for navigation across state tabs. */
     internal fun rootTask(id: TaskId): Task? {
-        val db = db ?: return null
-        val snap = _snapshot.value
-        val hierarchy = SqlitePager(db.reader, snap.activeRepo, snap.config, TaskFilter.ALL, Instant.now())
-        val root = hierarchy.path(id).firstOrNull() ?: return null
-        return task(root)
+        return task(taskPath(id).firstOrNull() ?: return null)
     }
 
     /**

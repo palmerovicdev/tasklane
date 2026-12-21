@@ -19,6 +19,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import com.tasklane.TasklaneBundle
+import com.tasklane.domain.command.RepoScoped
 import com.tasklane.domain.model.CodeAnchor
 import com.tasklane.domain.model.DueDates
 import com.tasklane.domain.model.DuePreset
@@ -33,6 +34,7 @@ import com.tasklane.domain.text.InlineTag
 import com.tasklane.domain.text.TagParser
 import com.tasklane.domain.text.TriggerParser
 import com.tasklane.domain.text.TriggerParser.Target
+import com.tasklane.ui.common.HierarchyPrompt
 import com.tasklane.ui.common.PriorityDot
 import com.tasklane.ui.common.StateIcons
 import com.tasklane.ui.toolwindow.KeymapShortcut
@@ -105,7 +107,7 @@ internal class TaskEditDialog(
      */
     private val isNew: Boolean = initialBody.isEmpty(),
     initialParentId: TaskId? = null,
-    editingTaskId: TaskId? = null,
+    private val editingTaskId: TaskId? = null,
 ) : DialogWrapper(project) {
 
     /**
@@ -173,13 +175,14 @@ internal class TaskEditDialog(
      * escriban a mano. Ver [AnchorChipsField].
      */
     private val anchorsField = AnchorChipsField(project, initialAnchors, disposable)
-    private val parentField = ParentTaskField(project, repo, initialParentId, editingTaskId)
+    private val parentField = ParentTaskField(project, repo, projectConfig, initialParentId, setOfNotNull(editingTaskId))
 
     init {
         title = TasklaneBundle.message(
             when {
                 isNote && isNew -> "dialog.note.new.title"
                 isNote -> "dialog.note.edit.title"
+                isNew && initialParentId != null -> "dialog.subtask.new.title"
                 isNew -> "dialog.task.new.title"
                 else -> "dialog.task.edit.title"
             },
@@ -188,6 +191,7 @@ internal class TaskEditDialog(
             TasklaneBundle.message(
                 when {
                     isNote && isNew -> "dialog.note.create"
+                    isNew && initialParentId != null -> "dialog.subtask.create"
                     isNew -> "dialog.task.create"
                     else -> "dialog.task.save"
                 },
@@ -338,6 +342,28 @@ internal class TaskEditDialog(
         } else {
             anchorsField.commitPending() ?: if (isNote) null else parentField.validateSelection()
         }
+
+    /**
+     * What has to change along with this task for its hierarchy to hold: subtasks to complete
+     * with it, or a closed parent to reopen. Goes in the same batch as the task itself.
+     */
+    var companions: List<RepoScoped> = emptyList()
+        private set
+
+    /**
+     * The question is asked with the dialog still open. The store would refuse the task after
+     * closing it, and with it would go everything that was typed.
+     */
+    override fun doOKAction() {
+        companions = hierarchyCompanions() ?: return
+        super.doOKAction()
+    }
+
+    private fun hierarchyCompanions(): List<RepoScoped>? = when {
+        isNote -> emptyList()
+        !config.stateOrDefault(stateId).terminal -> HierarchyPrompt.opening(project, setOfNotNull(parentId))
+        else -> HierarchyPrompt.closing(project, setOfNotNull(editingTaskId), stateId)
+    }
 
     val body: String
         get() {

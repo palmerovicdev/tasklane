@@ -106,6 +106,39 @@ internal class TaskStore(private val db: TaskDb) {
     }
 
     /**
+     * Everything below [parents], without them. With [openOnly], only what still has to be done:
+     * a closed task cannot have open children, so the walk stops there.
+     */
+    fun descendants(parents: Collection<TaskId>, openOnly: Boolean): List<Task> {
+        val open = if (openOnly) "AND state_terminal = 0" else ""
+        return walk(parents) { holes ->
+            "SELECT id FROM task WHERE parent_id IN ($holes) $open " +
+                "UNION SELECT child.id FROM task child JOIN found ON child.parent_id = found.id " +
+                if (openOnly) "WHERE child.state_terminal = 0" else ""
+        }
+    }
+
+    /** The closed tasks among [ids] and their ancestors: what has to reopen before a child can be open. */
+    fun closedLineage(ids: Collection<TaskId>): List<Task> = walk(ids, where = "AND state_terminal = 1") { holes ->
+        "SELECT id FROM task WHERE id IN ($holes) UNION SELECT child.parent_id FROM task child " +
+            "JOIN found ON child.id = found.id WHERE child.parent_id <> ''"
+    }
+
+    private fun walk(ids: Collection<TaskId>, where: String = "", recursion: (holes: String) -> String): List<Task> {
+        val out = LinkedHashMap<TaskId, Task>()
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            sql.rows(
+                "WITH RECURSIVE found(id) AS (${recursion(Sql.placeholders(chunk.size))}) " +
+                    "SELECT ${TaskRows.COLUMNS} FROM task WHERE id IN (SELECT id FROM found) $where",
+                *params,
+                read = TaskRows::read,
+            ).forEach { out[it.id] = it }
+        }
+        return hydrate(out.values.toList())
+    }
+
+    /**
      * Les pone las etiquetas y las anclas a un puñado de tareas con **dos** consultas,
      * no con dos por tarea. Es la diferencia entre una página de cincuenta filas que
      * cuesta tres saltos de índice y una que cuesta ciento uno.

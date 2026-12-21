@@ -58,7 +58,8 @@ private class MoveToStateAction(private val target: StateId, name: String, icon:
 
     override fun update(e: AnActionEvent) {
         val panel = tasksPanelOf(e)
-        e.presentation.isEnabled = panel != null && panel.isSelectionEditable() && panel.stateId != target
+        e.presentation.isEnabled = panel != null && panel.isSelectionEditable() &&
+            panel.selectedTasks().any { it.stateId != target }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
@@ -82,12 +83,12 @@ internal abstract class MoveByStateAction(private val delta: Int) : PanelAction(
         val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel != null &&
             panel.isSelectionEditable() &&
-            panel.neighbourState(delta) != null
+            panel.moveTarget(delta) != null
     }
 
     override fun actionPerformed(e: AnActionEvent) {
         val panel = tasksPanelOf(e) ?: return
-        panel.neighbourState(delta)?.let(panel::moveSelectedTo)
+        panel.moveTarget(delta)?.let(panel::moveSelectedTo)
     }
 }
 

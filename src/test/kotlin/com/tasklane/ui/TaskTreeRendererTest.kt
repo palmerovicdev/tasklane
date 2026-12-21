@@ -25,6 +25,7 @@ import com.tasklane.ui.toolwindow.CodeSnippets
 import com.tasklane.ui.toolwindow.GroupNode
 import com.tasklane.ui.toolwindow.Run
 import com.tasklane.ui.toolwindow.TaskNode
+import com.tasklane.ui.toolwindow.TaskTreeModel
 import com.tasklane.ui.toolwindow.TaskRowActions
 import com.tasklane.ui.toolwindow.TaskTreeRenderer
 import com.tasklane.ui.toolwindow.TextPos
@@ -55,27 +56,61 @@ import javax.swing.tree.DefaultTreeModel
  */
 class TaskTreeRendererTest {
 
-    @Test
-    fun `a parent card exposes a separate clickable hierarchy control`() {
+    /** A parent with one child under it, both visible, at [width]. */
+    private fun branch(parent: Task, child: Task, width: Int): JTree {
         val root = CheckedTreeNode("root")
-        root.add(TaskNode(task("Parent with subtasks"), false, ChildProgress(1, 2)))
-        val tree = JTree(DefaultTreeModel(root)).apply {
+        val node = TaskNode(parent, false, ChildProgress(1, 2))
+        node.add(TaskNode(child, false))
+        root.add(node)
+        return JTree(TaskTreeModel(root)).apply {
             cellRenderer = renderer
             isRootVisible = false
             showsRootHandles = false
             rowHeight = 0
-            setSize(600, 400)
+            setSize(width, 400)
             doLayout()
+            remeasure(this)
         }
-        remeasure(tree)
+    }
+
+    private fun subtasksOf(tree: JTree, row: Int) =
+        renderer.hotspots(tree, row).filter { it.hotspot is TaskTreeRenderer.Hotspot.Subtasks }
+
+    @Test
+    fun `the subtask counter is the first badge and answers where it is painted, also at the minimum width`() {
+        val anchors = listOf(CodeAnchor("src/One.kt", 0), CodeAnchor("src/Two.kt", 1), CodeAnchor("src/Three.kt", 2))
+        for (width in listOf(600, MIN_WIDTH, MIN_WIDTH - 60)) {
+            val tree = branch(task("Parent", anchors = anchors, tags = listOf("api", "backend")), task("Child"), width)
+            val placed = subtasksOf(tree, 0).single()
+            assertTrue("the counter comes before the rest of the badges", renderer.hotspots(tree, 0).none {
+                it.bounds.y == placed.bounds.y && it.bounds.x < placed.bounds.x
+            })
+            val center = Point(placed.bounds.x + placed.bounds.width / 2, placed.bounds.y + placed.bounds.height / 2)
+            val hotspot = renderer.hotspotAt(tree, center) as TaskTreeRenderer.Hotspot.Subtasks
+            assertFalse(hotspot.open)
+            tree.expandPath(hotspot.path)
+            remeasure(tree)
+            assertTrue((subtasksOf(tree, 0).single().hotspot as TaskTreeRenderer.Hotspot.Subtasks).open)
+            assertTrue("a card without subtasks has no counter", subtasksOf(tree, 1).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a subtask cannot be dragged by hand but its parent can`() {
+        renderer.reorderable = true
         renderer.hoveredRow = 0
-        val bounds = painted(tree, 0)
-        val found = (bounds.y until bounds.y + bounds.height).any { y ->
-            (bounds.x until bounds.x + bounds.width).any { x ->
-                renderer.targetAt(tree, Point(x, y)) == TaskTreeRenderer.RowTarget.CHILDREN
+        val tree = branch(task("Parent"), task("Child"), 600)
+        tree.expandRow(0)
+        remeasure(tree)
+        fun grip(row: Int): Boolean {
+            renderer.hoveredRow = row
+            val bounds = painted(tree, row)
+            return (bounds.y until bounds.y + bounds.height step 2).any { y ->
+                (bounds.x + bounds.width - 60 until bounds.x + bounds.width step 2).any { x -> renderer.isOnHandle(tree, Point(x, y)) }
             }
         }
-        assertTrue("a parent must have a clickable hierarchy control", found)
+        assertTrue(grip(0))
+        assertFalse(grip(1))
     }
 
     private val renderer = TaskTreeRenderer().apply {

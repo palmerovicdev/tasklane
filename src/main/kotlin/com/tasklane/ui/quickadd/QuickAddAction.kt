@@ -65,11 +65,11 @@ internal class QuickAddAction : DumbAwareAction() {
                     initialState = if (note) TasklaneConfig.NOTE else null,
                 )
                 if (!dialog.showAndGet() || project.isDisposed || service.isReadOnly(repo)) return
-                service.apply(
-                    TaskCommand.Create(
+                service.applyAll(
+                    dialog.companions + TaskCommand.Create(
                         repo, dialog.body, dialog.stateId, dialog.priorityId, dialog.tags, dialog.dueDate,
                         anchors = dialog.anchors,
-                parentId = dialog.parentId,
+                        parentId = dialog.parentId,
                     ),
                 )
             } finally {

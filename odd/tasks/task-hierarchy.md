@@ -11,12 +11,17 @@ Branch: feat/task-hierarchy; delivery: ask-on-risk; estimated size exceeds 400 a
 - S4: «en el create task vamos a poner un selector que te permita seleccionar si la tarea es secundaria de alguna ... en el menu del clikc derecho de agregarle a esta tarea una secundaria ... opcion de convertir en principla y dejar de ser secundaria tanto en lista como en editor de tarea»; searchable optional parent selector, add child action, detach and reparent.
 - S5: «ten en cuenta todos los casos edge que puedan surgir» and «dale, metele duro, haz lo que propones en cada caso»; preserve children as roots with confirmation when a parent is deleted; honor root filtering, search/reveal hierarchy, undo/redo, batch, imports/exports and migrations, cross-repo validation, performance and existing behavior. Proposed direct-child completion counter and sensible ordering.
 
+- S6: «revisa a fondo la funcionalidad nueva de tareas y subtareas y tal y vamos a mejorar lo que peuda mejorra paa ue la ui/ux sea la mejor posible»; no hierarchy rule may discard typed text or answer with a dead end; every control on a subtask row acts on the subtask's own state; the hierarchy is readable at the 300 px minimum width and reachable from the keyboard.
+- S7: «al terminar vamos a actualizar toda la info del pluginy todo lo necesario para publicar perfe a marketpplace, fijate que no descargues un ide nuevo apra probar, usa el que ya se tiene»; version, change notes, description, README, manual and changelog; build only against the installed IDE. Uploading stays with the user.
+
 ## Tasks
 
 - [x] T1 (S1, S3, S5) — inline: persistent parent relation, migrations, transactional invariants, undo and focused tests. Risk: items 1, 3, 4. Commits `f7c390b`, `bd5cb98`.
 - [x] T2 (S2, S5) — inline: paginated hierarchical list, expand/collapse, ordering and tests. Risk: items 3, 4. Commit `4c2f18b`.
 - [x] T3 (S4, S5) — inline: create/edit parent selection, context actions, safe delete and tests. Risk: items 1, 3. Commit `523f3f1` (import/export/settings) and this commit (UI).
 - [x] T4 (S1, S5) — inline: search/reveal, import/export integrity, docs and integration checks. Risk: items 1, 3. Commit `523f3f1` and this commit.
+- [ ] T5 (S6) — inline: subtask UI/UX pass (chip, guides, own state, guided completion, delete choice, parent picker). Risk: item 1 (deleting a whole branch is a new destructive option, undoable).
+- [ ] T6 (S7) — inline: release material and local build. Risk: item 5.
 
 ## Log
 
@@ -55,3 +60,9 @@ Every known open issue listed in L5 was fixed and pinned by a test: the overdue 
 Full suite on the final tree: 1,195 tests, 0 failures, 21 skipped; no source file newer than the test report. `buildPlugin` against the installed IDE, offline, with the cached Gradle 9.5.0 and JBR 25: BUILD SUCCESSFUL. Artifact `build/distributions/tasklane-3.0.1-subtasks-preview.zip`, version `3.0.1-subtasks-preview`, since-build `261.27258.48`, SHA-256 `216da41b6a36b7b71bf60b4bcd59599b6282fec317e01f5ee49ffd5feada5ef1`.
 
 Committed in five reviewable slices on `feat/task-hierarchy`: `f7c390b` storage and rules, `bd5cb98` undo of rejected commands and detached children, `4c2f18b` paging and ancestor context, `523f3f1` import, export and settings, plus this commit for the UI and docs. Still not verified: a live IDE UI test. Schema v2 keeps older plugin versions on a read-only database by design. The unrelated local change to `TodoToTaskIntention` and its resources stays uncommitted on this branch; it belongs to the 3.0.1 release work in the main checkout.
+
+### L8 — UI/UX review (2026-12-21)
+
+User request, verbatim: «revisa a fondo la funcionalidad nueva de tareas y subtareas y tal y vamos a mejorar lo que peuda mejorra paa ue la ui/ux sea la mejor posible, vamos a hacer los cambios respectivos». Later the same day: «al terminar vamos a actualizar toda la info del pluginy todo lo necesario para publicar perfe a marketpplace, fijate que no descargues un ide nuevo apra probar, usa el que ya se tiene».
+
+Defects found by reading the code: *Move To* and the previous/next state actions used the tab's state, so a Done subtask in the To Do tab could not be moved to To Do; the drag grip on a subtask wrote an order its list ignores; creating or editing against a closed parent, or choosing a descendant as parent, was rejected after the dialog closed and the typed text was lost; completing a parent with open subtasks only produced a balloon; the hierarchy arrow sat next to the card's own expand arrow, was not reachable with Tab and took width from the title; a subtask in another state did not say which.

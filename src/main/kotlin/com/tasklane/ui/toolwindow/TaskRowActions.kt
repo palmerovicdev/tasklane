@@ -47,10 +47,6 @@ internal object TaskRowActions {
             override fun mouseClicked(e: MouseEvent) {
                 if (e.clickCount != 1 || e.button != MouseEvent.BUTTON1 || e.isPopupTrigger) return
                 when (renderer.targetAt(tree, e.point)) {
-                    TaskTreeRenderer.RowTarget.CHILDREN -> {
-                        e.consume()
-                        panel.toggleChildrenAt(rowAtHeight(tree, e.y))
-                    }
                     TaskTreeRenderer.RowTarget.EXPAND -> {
                         e.consume()
                         taskAt(tree, e.point)?.let(panel::toggleExpanded)
@@ -133,5 +129,5 @@ internal object TaskRowActions {
     private const val MOVE_TO = "Tasklane.MoveToState"
 
     /** Ancho de la banda derecha donde puede haber un control. */
-    private const val BAND = 140
+    private const val BAND = 64
 }

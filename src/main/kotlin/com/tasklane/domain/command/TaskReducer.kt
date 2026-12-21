@@ -416,7 +416,8 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
 
         for (sub in command.commands) {
             val mine = targetsOf(sub).mapNotNull { current[it] }
-            if (mine.isEmpty()) continue
+            // A subtask created under a closed parent travels with the commands that reopen it.
+            if (mine.isEmpty() && sub !is TaskCommand.Create) continue
             for (mutation in plan(Subject(config, mine, subject.nextOrder), sub).mutations) {
                 when (mutation) {
                     is Mutation.Upsert -> mutation.tasks.forEach {

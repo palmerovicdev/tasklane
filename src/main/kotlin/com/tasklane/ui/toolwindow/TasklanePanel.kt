@@ -19,6 +19,7 @@ import com.intellij.openapi.application.asContextElement
 import com.intellij.openapi.keymap.KeymapUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.SimpleToolWindowPanel
 import com.intellij.openapi.wm.ToolWindowManager
@@ -69,10 +70,13 @@ import com.tasklane.service.ViewService
 import com.tasklane.ui.actions.TasklaneDataKeys
 import com.tasklane.ui.common.FirstStepTips
 import com.tasklane.ui.common.GroupLabels
+import com.tasklane.ui.common.HierarchyPrompt
 import com.tasklane.ui.editor.AddTagsDialog
 import com.tasklane.ui.editor.DueDateDialog
+import com.tasklane.ui.editor.ParentTaskDialog
 import com.tasklane.ui.editor.TaskEditDialog
 import com.tasklane.ui.search.QuerySearchField
+import java.util.Optional
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -197,8 +201,8 @@ internal class TasklanePanel(
                 node.isChecked = false
                 return
             }
-            service.apply(TaskCommand.ToggleComplete(task.repo, task.id))
-            // The tree toggles first; a hierarchy rejection leaves storage unchanged.
+            toggle(listOf(task))
+            // The tree toggles first; backing out of the question leaves storage unchanged.
             // Restore the checkbox immediately instead of waiting for a snapshot that will not arrive.
             service.task(task.id)?.let { current ->
                 node.isChecked = service.snapshot.value.config.stateOrDefault(current.stateId).terminal
@@ -255,6 +259,7 @@ internal class TasklanePanel(
          */
         override fun paint(g: java.awt.Graphics) {
             super.paint(g)
+            SubtaskGuides.paint(g, this)
             paintBadge(g)
             reorder?.paint(g)
             landing?.lineY?.let { y ->
@@ -463,6 +468,7 @@ internal class TasklanePanel(
         renderer.images = cardImages
         renderer.snippets = cardSnippets
         renderer.movable = board != null
+        renderer.listState = stateId
         tree.isRootVisible = false
         tree.showsRootHandles = false
         // Ni el árbol ni el buscador llevan etiqueta visible —el sitio manda—, así que
@@ -826,8 +832,8 @@ internal class TasklanePanel(
         localShortcut(ACTION_MOVE_PREV_STATE, altArrow(KeyEvent.VK_LEFT, shift = true), tree) { moveSelected(-1) }
         localShortcut(ACTION_MOVE_NEXT_STATE, altArrow(KeyEvent.VK_RIGHT, shift = true), tree) { moveSelected(1) }
         // Subir y bajar a mano (2.11.0), con las teclas de *Move Line Up/Down* del IDE.
-        localShortcut(ACTION_MOVE_UP, metaShiftArrow(KeyEvent.VK_UP), tree) { moveSelectedBy(-1) }
-        localShortcut(ACTION_MOVE_DOWN, metaShiftArrow(KeyEvent.VK_DOWN), tree) { moveSelectedBy(1) }
+        localShortcut(ACTION_MOVE_UP, metaShiftKey(KeyEvent.VK_UP), tree) { moveSelectedBy(-1) }
+        localShortcut(ACTION_MOVE_DOWN, metaShiftKey(KeyEvent.VK_DOWN), tree) { moveSelectedBy(1) }
         // Lo que dejó escrito `docs/plan-atajos.md` (P34). Crear, tachar y marcar son lo que
         // más se repite en la lista, y hasta la 2.24 las tres obligaban a soltar el teclado.
         // `⌘N` es lo que hace en cualquier lista del IDE; el espacio, el gesto de una lista de
@@ -835,6 +841,8 @@ internal class TasklanePanel(
         // fila—; el marcador, la tecla del marcador del IDE, que es `F3` en macOS y `F11` en
         // los demás.
         localShortcut(ACTION_NEW_TASK, menuKey(KeyEvent.VK_N), tree, enabled = ::isEditable) { createTask() }
+        // The same key with Shift: a new task, but inside the selected one.
+        localShortcut(ACTION_ADD_SUBTASK, metaShiftKey(KeyEvent.VK_N), tree, enabled = ::canAddSubtask) { createSubtask() }
         localShortcut(
             ACTION_TOGGLE_COMPLETE,
             CustomShortcutSet(KeyStroke.getKeyStroke(KeyEvent.VK_SPACE, 0)),
@@ -1051,7 +1059,7 @@ internal class TasklanePanel(
     }
 
     private fun moveSelected(delta: Int) {
-        neighbourState(delta)?.let(::moveSelectedTo)
+        moveTarget(delta)?.let(::moveSelectedTo)
     }
 
     /**
@@ -1063,7 +1071,7 @@ internal class TasklanePanel(
      * (`docs/plan-rediseno.md`, R3). Al ser locales no le quitan `Alt+←/→` a nadie
      * fuera de esta lista.
      */
-    private fun metaShiftArrow(keyCode: Int): ShortcutSet {
+    private fun metaShiftKey(keyCode: Int): ShortcutSet {
         val menuMask = Toolkit.getDefaultToolkit().menuShortcutKeyMaskEx
         return CustomShortcutSet(KeyStroke.getKeyStroke(keyCode, menuMask or InputEvent.SHIFT_DOWN_MASK))
     }
@@ -1675,7 +1683,8 @@ internal class TasklanePanel(
 
     /** Si `⌘⇧↑/↓` tiene algo que mover: una sola tarea, a mano y sin buscar. */
     fun canMoveSelected(): Boolean =
-        renderer.reorderable && isSelectionEditable() && selectedTasks().size == 1
+        renderer.reorderable && isSelectionEditable() &&
+            (tree.selectionPaths?.singleOrNull()?.lastPathComponent as? TaskNode)?.isSubtask == false
 
     /**
      * Sube o baja la tarea seleccionada un puesto dentro de su grupo: `⌘⇧↑/↓`, lo mismo
@@ -1724,8 +1733,9 @@ internal class TasklanePanel(
         val repo = parent?.repo ?: snapshot.activeRepo
         val dialog = TaskEditDialog(project, snapshot.config, repo, initialState = target, initialParentId = parent?.id)
         if (!dialog.showAndGet()) return
-        service.apply(
-            TaskCommand.Create(
+        val id = TaskId.random()
+        service.applyAll(
+            dialog.companions + TaskCommand.Create(
                 repo,
                 dialog.body,
                 dialog.stateId,
@@ -1733,9 +1743,12 @@ internal class TasklanePanel(
                 dialog.tags,
                 dialog.dueDate,
                 anchors = dialog.anchors,
+                id = id,
                 parentId = dialog.parentId,
             ),
         )
+        // Its parent may be folded: a subtask that is not seen looks like one that was not created.
+        if (dialog.parentId != null) follow(setOf(id))
     }
 
     fun editSelected() {
@@ -1758,27 +1771,94 @@ internal class TasklanePanel(
         // producía un snapshot: seis copias de la lista del repositorio y hasta seis
         // repintados del árbol por un solo clic en *Guardar*. Ver
         // [TaskCommand.UpdateTask].
-        service.apply(
-            TaskCommand.UpdateTask(
+        service.applyAll(
+            dialog.companions + TaskCommand.UpdateTask(
                 repo = task.repo,
                 id = task.id,
                 body = dialog.body,
                 stateId = dialog.stateId,
                 priorityId = dialog.priorityId,
                 tags = dialog.tags,
-                dueDate = java.util.Optional.ofNullable(dialog.dueDate),
+                dueDate = Optional.ofNullable(dialog.dueDate),
                 anchors = dialog.anchors,
-                parentId = java.util.Optional.ofNullable(dialog.parentId),
+                parentId = Optional.ofNullable(dialog.parentId),
             ),
         )
     }
 
-    fun createSubtask() { selectedTasks().singleOrNull()?.let { createTask(parent = it) } }
+    // ------------------------------------------------------------- subtasks
 
+    fun canAddSubtask(): Boolean = !isNotes && isSelectionEditable() && selectedTasks().size == 1
+
+    /**
+     * A new task under the selected one. In a tab of finished tasks it still starts open: a
+     * subtask is added because there is something left to do, and the dialog offers to reopen
+     * the parent.
+     */
+    fun createSubtask() {
+        val parent = selectedTasks().singleOrNull() ?: return
+        val target = if (isTerminal(stateId)) snapshot.config.defaultState.id else stateId
+        createTask(target, parent)
+    }
+
+    fun canDetachSelected(): Boolean = !isNotes && isSelectionEditable() && selectedTasks().any { it.parentId != null }
+
+    /** Turns the selected subtasks into top-level tasks. */
     fun detachSelected() {
-        selectedTasks().singleOrNull()?.let { task ->
-            service.apply(TaskCommand.UpdateTask(task.repo, task.id, parentId = java.util.Optional.empty()))
-        }
+        val tasks = selectedTasks().filter { it.parentId != null }.ifEmpty { return }
+        service.applyAll(tasks.map { TaskCommand.UpdateTask(it.repo, it.id, parentId = Optional.empty()) })
+        follow(tasks.mapTo(HashSet()) { it.id })
+    }
+
+    /** One repository only: a parent and its subtasks always share it. */
+    fun canNestSelected(): Boolean =
+        !isNotes && isSelectionEditable() && selectedTasks().distinctBy { it.repo }.size == 1
+
+    /**
+     * *Make Subtask Of…*. A task selected together with one of its ancestors stays where it is:
+     * it already travels with it, and moving both would flatten the branch.
+     */
+    fun nestSelected() {
+        if (!canNestSelected()) return
+        val selected = selectedTasks()
+        val ids = selected.mapTo(HashSet()) { it.id }
+        val tops = selected.filter { task -> service.taskPath(task.id).none { it != task.id && it in ids } }
+        val repo = tops.firstOrNull()?.repo ?: return
+        val dialog = ParentTaskDialog(project, repo, snapshot.config, tops.mapTo(HashSet()) { it.id })
+        if (!dialog.showAndGet()) return
+        val parent = dialog.parentId ?: return
+        val moving = tops.filter { it.parentId != parent }.ifEmpty { return }
+        val reopening = if (moving.all { isTerminal(it.stateId) }) emptyList()
+        else HierarchyPrompt.opening(project, setOf(parent)) ?: return
+        service.applyAll(
+            reopening + moving.map { TaskCommand.UpdateTask(it.repo, it.id, parentId = Optional.of(parent)) },
+        )
+        follow(moving.mapTo(HashSet()) { it.id })
+    }
+
+    private fun isTerminal(state: StateId): Boolean = snapshot.config.stateOrDefault(state).terminal
+
+    /**
+     * What has to change along with [tasks] for them to end up closed or open, asking first.
+     * `null` if the user backs out: then nothing is applied. See [HierarchyPrompt].
+     */
+    private fun companions(tasks: List<Task>, target: StateId? = null): List<RepoScoped>? {
+        val (closed, open) = tasks.partition { isTerminal(it.stateId) }
+        val closing = if (target == null || isTerminal(target)) open else emptyList()
+        val opening = if (target == null || !isTerminal(target)) closed else emptyList()
+        val below = HierarchyPrompt.closing(project, closing.mapTo(HashSet()) { it.id }, target) ?: return null
+        val above = HierarchyPrompt.opening(
+            project,
+            opening.mapNotNullTo(HashSet()) { it.parentId },
+            except = opening.mapTo(HashSet()) { it.id },
+        ) ?: return null
+        return below + above
+    }
+
+    /** Completes or reopens [tasks] as **one** operation, with whatever the hierarchy needs. */
+    private fun toggle(tasks: List<Task>) {
+        val extra = companions(tasks) ?: return
+        service.applyAll(tasks.map { TaskCommand.ToggleComplete(it.repo, it.id) } + extra)
     }
 
     /**
@@ -1790,12 +1870,6 @@ internal class TasklanePanel(
      * —y la misma cura— que al cambiar de ancho la tool window. Y con ella se va la
      * selección de texto, por lo mismo: desplegar reenvuelve todas las líneas.
      */
-    fun toggleChildrenAt(row: Int) {
-        val node = tree.getPathForRow(row)?.lastPathComponent as? TaskNode ?: return
-        if (!node.hasChildren) return
-        if (tree.isExpanded(row)) tree.collapseRow(row) else tree.expandRow(row)
-    }
-
     fun toggleExpanded(task: Task) {
         renderer.toggleExpanded(task)
         // Desplegada tiene otros distintivos, y el que tenía el foco ya no es el mismo.
@@ -1860,8 +1934,7 @@ internal class TasklanePanel(
     fun deleteSelected() {
         val tasks = selectedTasks()
         if (tasks.isNotEmpty()) {
-            if (list.pager.parentsWithChildren(tasks.map { it.id }).isNotEmpty() && !confirmDetachChildren()) return
-            service.delete(tasks)
+            service.delete(HierarchyPrompt.deleting(project, tasks) ?: return)
             return
         }
 
@@ -1873,16 +1946,13 @@ internal class TasklanePanel(
         service.deleteGroup(list.pager, query, total)
     }
 
-    private fun confirmDetachChildren(): Boolean = Messages.showYesNoDialog(
-        project,
-        TasklaneBundle.message("hierarchy.delete.message"),
+    /** A whole group goes by batches without being read, so there is no branch to offer: only to keep it. */
+    private fun confirmDetachChildren(): Boolean = MessageDialogBuilder.yesNo(
         TasklaneBundle.message("hierarchy.delete.title"),
-        Messages.getQuestionIcon(),
-    ) == Messages.YES
+        TasklaneBundle.message("hierarchy.delete.group"),
+    ).yesText(TasklaneBundle.message("hierarchy.delete.keep")).noText(Messages.getCancelButton()).ask(project)
 
-    fun toggleSelected() {
-        service.applyAll(selectedTasks().map { TaskCommand.ToggleComplete(it.repo, it.id) })
-    }
+    fun toggleSelected() = toggle(selectedTasks())
 
     // ----------------------------------------------------- mover entre estados
 
@@ -1971,7 +2041,8 @@ internal class TasklanePanel(
      */
     fun moveSelectedTo(target: StateId) {
         val tasks = selectedTasks()
-        service.applyAll(tasks.map { TaskCommand.ChangeState(it.repo, it.id, target) })
+        val extra = companions(tasks, target) ?: return
+        service.applyAll(tasks.map { TaskCommand.ChangeState(it.repo, it.id, target) } + extra)
         // En el tablero la selección se va con ellas a su columna (2.17.0). En la tool
         // window no: sería cambiar de pestaña sin pedirlo.
         if (target != stateId && tasks.isNotEmpty()) board?.follow(target, tasks.mapTo(HashSet()) { it.id })
@@ -1987,9 +2058,9 @@ internal class TasklanePanel(
      * Sólo entre los estados que se ven (2.17.1): los de la ventana, o los que tienen
      * columna en el tablero. Ver [shown].
      */
-    fun neighbourState(delta: Int): StateId? {
+    fun neighbourState(delta: Int, from: StateId = stateId): StateId? {
         val all = states.filter { shown(it.id) }
-        val index = all.indexOfFirst { it.id == stateId }
+        val index = all.indexOfFirst { it.id == from }
         if (index < 0) return null
         return all.getOrNull(index + delta)?.id
     }
@@ -1999,6 +2070,13 @@ internal class TasklanePanel(
      * columna en el tablero. Cada sitio tiene su elección en los ajustes.
      */
     private fun shown(state: StateId): Boolean = board?.shows(state) ?: (state !in view.windowHidden.value)
+
+    /**
+     * Where `⇧⌥←/→` takes the selection. From **its own** state and not from the tab's: a
+     * subtask is listed under its parent and may be in any other one. Mixed, from the tab's.
+     */
+    fun moveTarget(delta: Int): StateId? =
+        neighbourState(delta, selectedTasks().map { it.stateId }.distinct().singleOrNull() ?: stateId)
 
     /** Cambia de pestaña al estado vecino. Es el `Alt+←/→` que se perdió al bajarlas al panel. */
     fun selectNeighbourState(delta: Int) {
@@ -2079,6 +2157,13 @@ internal class TasklanePanel(
         // Por debajo de la última, o sobre el centinela de la página siguiente, es después
         // de la última que se ve: el almacén busca la que de verdad le sigue.
         val over = tree.getPathForRow(row)?.lastPathComponent as? TaskNode
+        // Over an open branch: the place is among the top-level cards, so it goes after the parent.
+        if (over != null && over.isSubtask) {
+            val top = generateSequence(over) { it.parent as? TaskNode }.last()
+            val next = tasks.getOrNull(tasks.indexOf(top) + 1)
+            val line = next?.let { tree.getPathBounds(TreePath(it.path))?.y } ?: tree.getRowBounds(tree.rowCount - 1).let { it.y + it.height }
+            return Landing(top.task.id, next?.task?.id, line)
+        }
         val bounds = over?.let { tree.getRowBounds(row) }
         if (over == null || bounds == null) {
             val last = tree.getPathBounds(TreePath(tasks.last().path)) ?: return whole
@@ -2113,7 +2198,8 @@ internal class TasklanePanel(
             var above = spot.above
             moving.map { task -> TaskCommand.Move(task.repo, task.id, above, spot.below).also { above = task.id } }
         }
-        val commands: List<RepoScoped> = moving.map { TaskCommand.ChangeState(it.repo, it.id, stateId) } + placing
+        val extra = companions(moving, stateId) ?: return
+        val commands: List<RepoScoped> = moving.map { TaskCommand.ChangeState(it.repo, it.id, stateId) } + extra + placing
         service.applyAll(commands)
         follow(moving.mapTo(HashSet()) { it.id })
     }
@@ -2187,6 +2273,7 @@ internal class TasklanePanel(
         private const val ACTION_MOVE_UP = "Tasklane.MoveUp"
         private const val ACTION_MOVE_DOWN = "Tasklane.MoveDown"
         private const val ACTION_NEW_TASK = "Tasklane.NewTask"
+        private const val ACTION_ADD_SUBTASK = "Tasklane.AddSubtask"
         private const val ACTION_TOGGLE_COMPLETE = "Tasklane.ToggleComplete"
         private const val ACTION_TOGGLE_BOOKMARK = "Tasklane.ToggleBookmark"
         private const val ACTION_TOGGLE_EXPAND = "Tasklane.ToggleExpand"

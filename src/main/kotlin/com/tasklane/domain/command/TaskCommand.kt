@@ -287,8 +287,10 @@ sealed interface TaskCommand {
      * buscando en todos, una misma lista mezcla filas de varios. Cada comando de dentro
      * sigue diciendo el suyo.
      *
-     * Sólo comandos que **tocan tareas existentes**: [Create] y [ForgetRepo] no caben,
-     * porque ni tienen una fila que leer antes ni se componen con nada.
+     * Sólo comandos que **tocan tareas existentes**, más **un** [Create]: el de una subtarea
+     * que nace bajo un padre cerrado, que va con lo que lo reabre para que sea un solo paso de
+     * `⌘Z`. Varios se quedarían con el mismo `order`; para eso está [CreateMany]. [ForgetRepo]
+     * no cabe, porque no se compone con nada.
      *
      * [Move] sí cabe, y va **después** de lo demás aunque llegue antes (2.17.0): soltar una
      * tarjeta en otra columna del tablero es `ChangeState` y `Move` en el mismo lote, y
@@ -296,8 +298,8 @@ sealed interface TaskCommand {
      */
     data class Batch(val commands: List<RepoScoped>) : TaskCommand {
         init {
-            require(commands.none { it is Create || it is ForgetRepo }) {
-                "Batch sólo compone comandos sobre tareas existentes"
+            require(commands.none { it is ForgetRepo } && commands.count { it is Create } <= 1) {
+                "Batch sólo compone comandos sobre tareas existentes y, como mucho, un alta"
             }
         }
     }
