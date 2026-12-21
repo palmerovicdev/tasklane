@@ -42,4 +42,19 @@ class ParentCandidatesTest {
         assertEquals(listOf("a", "b"), ids(tree(exclude = arrayOf("a1"))))
         assertEquals(listOf("b"), ids(tree(exclude = arrayOf("a"))))
     }
+
+    @Test
+    fun `a subtask in another state is offered once, inside its parent`() {
+        val doing = child("a1", "a").copy(stateId = TasklaneConfig.DOING)
+        val cards = ParentCandidates.tree(CONFIG, listOf(task("a"), doing), listOf(doing), false, emptySet())
+        assertEquals(listOf("a", "a1"), ids(cards))
+    }
+
+    @Test
+    fun `a subtask whose parent is not shown keeps its own card`() {
+        val closed = child("a1", "a", closed = true)
+        val open = child("a11", "a1")
+        val cards = ParentCandidates.tree(CONFIG, listOf(task("a"), open), listOf(closed, open), false, emptySet())
+        assertEquals(listOf("a", "a11"), ids(cards))
+    }
 }

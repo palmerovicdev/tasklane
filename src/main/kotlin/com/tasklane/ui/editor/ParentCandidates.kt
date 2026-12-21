@@ -65,7 +65,12 @@ internal object ParentCandidates {
         return Candidates(grouped(config, tree(config, shown, below, completed, exclude)), more || roots.size > LIMIT)
     }
 
-    /** Hangs [below] from [roots]. Leaving a task out leaves out its whole branch. */
+    /**
+     * Hangs [below] from [roots]. Leaving a task out leaves out its whole branch.
+     *
+     * A subtask in another state is also a root, of its own state's list: here all the states come
+     * together, so it keeps only its place inside the parent.
+     */
     fun tree(
         config: TasklaneConfig,
         roots: List<Task>,
@@ -81,7 +86,11 @@ internal object ParentCandidates {
             // Without rows to open there is nothing to fold, and the counter would do nothing.
             return Candidate(task, if (shown.isEmpty()) null else ChildProgress(all.count(::done), all.size), shown)
         }
-        return roots.filter { it.id !in exclude }.map(::card)
+        val cards = roots.filter { it.id !in exclude }.map(::card)
+        val nested = HashSet<TaskId>()
+        fun collect(card: Candidate): Unit = card.children.forEach { if (nested.add(it.task.id)) collect(it) }
+        cards.forEach(::collect)
+        return cards.filter { it.task.id !in nested }
     }
 
     private fun grouped(config: TasklaneConfig, cards: List<Candidate>): List<CandidateGroup> {
