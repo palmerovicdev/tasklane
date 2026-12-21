@@ -184,7 +184,7 @@
         <ul>
             <li><b>A context menu</b> with <i>New Task</i>, <i>Edit</i>, <i>Toggle
                 Completed</i>, <i>Bookmark</i>, <i>Move To &#9656;</i>, <i>Priority &#9656;</i>,
-                <i>Due &#9656;</i>, <i>Tags &#9656;</i>, <i>Hand Off to Agent</i>, <i>Export</i>
+                <i>Due &#9656;</i>, <i>Tags &#9656;</i>, <i>Subtasks &#9656;</i>, <i>Hand Off to Agent</i>, <i>Export</i>
                 and <i>Delete</i> &mdash; the same one as the row's <i>&vellip;</i> menu.</li>
             <li><b>Move tasks between states</b> with <i>Move To &#9656;</i> or the state button
                 that appears on a card under the mouse, or one tab at a time
@@ -770,34 +770,42 @@
         <group id="Tasklane.Due" popup="true"
                class="com.tasklane.ui.actions.DueActionGroup"
                icon="/icons/calendar.svg">
-            <action id="Tasklane.DueToday" class="com.tasklane.ui.actions.DueTodayAction">
+            <action id="Tasklane.DueToday" class="com.tasklane.ui.actions.DueTodayAction"
+                icon="/icons/due_today.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueTomorrow" class="com.tasklane.ui.actions.DueTomorrowAction">
+            <action id="Tasklane.DueTomorrow" class="com.tasklane.ui.actions.DueTomorrowAction"
+                icon="/icons/due_tomorrow.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueEndOfWeek" class="com.tasklane.ui.actions.DueEndOfWeekAction">
+            <action id="Tasklane.DueEndOfWeek" class="com.tasklane.ui.actions.DueEndOfWeekAction"
+                icon="/icons/due_week.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueNextWeek" class="com.tasklane.ui.actions.DueNextWeekAction">
+            <action id="Tasklane.DueNextWeek" class="com.tasklane.ui.actions.DueNextWeekAction"
+                icon="/icons/due_next_week.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
             <separator/>
-            <action id="Tasklane.DuePick" class="com.tasklane.ui.actions.PickDueAction">
+            <action id="Tasklane.DuePick" class="com.tasklane.ui.actions.PickDueAction"
+                icon="/icons/calendar.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueClear" class="com.tasklane.ui.actions.ClearDueAction">
+            <action id="Tasklane.DueClear" class="com.tasklane.ui.actions.ClearDueAction"
+                icon="AllIcons.Actions.Close">
                 <override-text place="ToolwindowPopup"/>
             </action>
         </group>
         <group id="Tasklane.Tags" popup="true"
                class="com.tasklane.ui.actions.TagsActionGroup"
                icon="AllIcons.General.Hashtag">
-            <action id="Tasklane.AddTags" class="com.tasklane.ui.actions.AddTagsAction">
+            <action id="Tasklane.AddTags" class="com.tasklane.ui.actions.AddTagsAction"
+                icon="AllIcons.General.Add">
                 <override-text place="ToolwindowPopup"/>
             </action>
             <group id="Tasklane.RemoveTag" popup="true"
-                   class="com.tasklane.ui.actions.RemoveTagActionGroup"/>
+                   class="com.tasklane.ui.actions.RemoveTagActionGroup"
+                icon="AllIcons.General.Remove"/>
         </group>
         <action id="Tasklane.MoveToNextState"
                 class="com.tasklane.ui.actions.MoveToNextStateAction"/>
@@ -876,28 +884,37 @@
         <!-- Exportacion. El grupo es popup: en la barra sale como un boton con
              desplegable, y en el menu contextual como un submenu. -->
         <action id="Tasklane.ExportState"
-                class="com.tasklane.ui.actions.ExportStateAction"/>
+                class="com.tasklane.ui.actions.ExportStateAction"
+                icon="com.tasklane.ui.common.TasklaneIcons.State"/>
         <action id="Tasklane.ExportGroup"
-                class="com.tasklane.ui.actions.ExportGroupAction"/>
+                class="com.tasklane.ui.actions.ExportGroupAction"
+                icon="/icons/group_by.svg"/>
         <action id="Tasklane.ExportSelection"
-                class="com.tasklane.ui.actions.ExportSelectionAction"/>
+                class="com.tasklane.ui.actions.ExportSelectionAction"
+                icon="AllIcons.Actions.Selectall"/>
         <action id="Tasklane.ExportMarkdown"
                 class="com.tasklane.ui.actions.ExportMarkdownAction"/>
         <action id="Tasklane.ExportXml"
-                class="com.tasklane.ui.actions.ExportXmlAction"/>
+                class="com.tasklane.ui.actions.ExportXmlAction"
+                icon="AllIcons.FileTypes.Xml"/>
         <action id="Tasklane.ExportAndRemoveRepo"
                 class="com.tasklane.ui.actions.ExportAndRemoveRepoAction"
                 icon="AllIcons.Actions.GC"/>
 
         <!-- Guardar a un fichero (2.28.0): los mismos alcances que copiar; el formato lo decide
              la extension. Y el archivo .zip —tareas e imagenes— con su Import. -->
-        <action id="Tasklane.SaveState" class="com.tasklane.ui.actions.SaveStateAction"/>
-        <action id="Tasklane.SaveGroup" class="com.tasklane.ui.actions.SaveGroupAction"/>
-        <action id="Tasklane.SaveSelection" class="com.tasklane.ui.actions.SaveSelectionAction"/>
-        <action id="Tasklane.SaveRepoFile" class="com.tasklane.ui.actions.SaveRepoFileAction"/>
+        <action id="Tasklane.SaveState" class="com.tasklane.ui.actions.SaveStateAction"
+                icon="com.tasklane.ui.common.TasklaneIcons.State"/>
+        <action id="Tasklane.SaveGroup" class="com.tasklane.ui.actions.SaveGroupAction"
+                icon="/icons/group_by.svg"/>
+        <action id="Tasklane.SaveSelection" class="com.tasklane.ui.actions.SaveSelectionAction"
+                icon="AllIcons.Actions.Selectall"/>
+        <action id="Tasklane.SaveRepoFile" class="com.tasklane.ui.actions.SaveRepoFileAction"
+                icon="AllIcons.Nodes.Folder"/>
         <action id="Tasklane.ExportArchive" class="com.tasklane.ui.actions.ExportArchiveAction"
                 icon="AllIcons.Actions.MenuSaveall"/>
-        <action id="Tasklane.RepairDatabase" class="com.tasklane.ui.actions.RepairDatabaseAction"/>
+        <action id="Tasklane.RepairDatabase" class="com.tasklane.ui.actions.RepairDatabaseAction"
+                icon="AllIcons.General.ExternalTools"/>
         <action id="Tasklane.ImportArchive" class="com.tasklane.ui.actions.ImportArchiveAction"
                 icon="AllIcons.ToolbarDecorator.Import"/>
 
@@ -1019,30 +1036,47 @@
         <group id="Tasklane.NotesContextMenu" popup="true">
             <reference ref="Tasklane.NewTask"/>
             <reference ref="Tasklane.EditTask"/>
+            <separator/>
             <reference ref="Tasklane.ToggleBookmark"/>
             <reference ref="Tasklane.Tags"/>
+            <separator/>
             <reference ref="Tasklane.MoveUp"/>
             <reference ref="Tasklane.MoveDown"/>
             <separator/>
             <reference ref="Tasklane.DeleteTask"/>
         </group>
 
-        <action id="Tasklane.AddSubtask" class="com.tasklane.ui.actions.AddSubtaskAction"/>
-        <action id="Tasklane.NestTask" class="com.tasklane.ui.actions.NestTaskAction"/>
-        <action id="Tasklane.DetachSubtask" class="com.tasklane.ui.actions.DetachSubtaskAction"/>
+        <action id="Tasklane.AddSubtask" class="com.tasklane.ui.actions.AddSubtaskAction"
+                icon="/icons/subtask_add.svg"/>
+        <action id="Tasklane.NestTask" class="com.tasklane.ui.actions.NestTaskAction"
+                icon="/icons/subtask_into.svg"/>
+        <action id="Tasklane.DetachSubtask" class="com.tasklane.ui.actions.DetachSubtaskAction"
+                icon="/icons/subtask_out.svg"/>
 
+        <!-- Todo lo de la jerarquia junto, y en un submenu: son tres entradas que casi nunca se
+             usan seguidas, y sueltas alargaban el menu. -->
+        <group id="Tasklane.Subtasks" popup="true" icon="/icons/subtasks.svg">
+            <reference ref="Tasklane.AddSubtask"/>
+            <separator/>
+            <reference ref="Tasklane.NestTask"/>
+            <reference ref="Tasklane.DetachSubtask"/>
+        </group>
+
+        <!-- Un bloque por pregunta: crear o abrir, marcar, que lleva la tarea, donde va,
+             encargarla, los datos y borrar. -->
         <group id="Tasklane.ContextMenu" popup="true">
             <reference ref="Tasklane.NewTask"/>
-            <reference ref="Tasklane.AddSubtask"/>
             <reference ref="Tasklane.EditTask"/>
+            <separator/>
             <reference ref="Tasklane.ToggleComplete"/>
             <reference ref="Tasklane.ToggleBookmark"/>
+            <separator/>
             <reference ref="Tasklane.MoveToState"/>
             <reference ref="Tasklane.SetPriority"/>
             <reference ref="Tasklane.Due"/>
             <reference ref="Tasklane.Tags"/>
-            <reference ref="Tasklane.NestTask"/>
-            <reference ref="Tasklane.DetachSubtask"/>
+            <separator/>
+            <reference ref="Tasklane.Subtasks"/>
             <reference ref="Tasklane.MoveUp"/>
             <reference ref="Tasklane.MoveDown"/>
             <separator/>

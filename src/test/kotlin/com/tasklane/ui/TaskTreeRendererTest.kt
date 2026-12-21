@@ -34,6 +34,7 @@ import com.tasklane.ui.toolwindow.paintedRowBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -92,6 +93,19 @@ class TaskTreeRendererTest {
             remeasure(tree)
             assertTrue((subtasksOf(tree, 0).single().hotspot as TaskTreeRenderer.Hotspot.Subtasks).open)
             assertTrue("a card without subtasks has no counter", subtasksOf(tree, 1).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a card to be chosen has no buttons and still folds its subtasks`() {
+        renderer.picking = true
+        val tree = branch(task("Parent"), task("Child"), 440)
+        val hotspots = renderer.hotspots(tree, 0).map { it.hotspot }
+        assertTrue(hotspots.none { it is TaskTreeRenderer.Hotspot.Copy })
+        assertEquals(1, subtasksOf(tree, 0).size)
+        val bounds = painted(tree, 0)
+        for (x in bounds.x + bounds.width / 2 until bounds.x + bounds.width step 2) {
+            assertNull(renderer.targetAt(tree, Point(x, bounds.y + bounds.height / 2)))
         }
     }
 

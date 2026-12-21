@@ -216,7 +216,7 @@ lo demás. Toda la tarjeta responde al ratón, no sólo la parte con letras.
 ### Trabajar con tareas
 
 El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*, *Edit*,
-*Toggle Completed*, *Bookmark*, *Move To ▸*, *Priority ▸*, *Due ▸*, *Tags ▸*, *Export* y
+*Toggle Completed*, *Bookmark*, *Move To ▸*, *Priority ▸*, *Due ▸*, *Tags ▸*, *Subtasks ▸*, *Export* y
 *Delete*.
 
 - **Todo vale sobre una selección múltiple**: completar, marcar, mover, cambiar la
@@ -263,11 +263,14 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
 Desde la 4.0.0 una tarea puede tener otras dentro, a cualquier profundidad. Una secundaria es
 una tarea completa: conserva su estado, prioridad, fecha, etiquetas, anclas e imágenes.
 
-- **Crear**: *Add Subtask…* en el menú contextual, o `⌘⇧N` con la tarea seleccionada. El diálogo
+- **Crear**: *Subtasks ▸ Add Subtask…* en el menú contextual, o `⌘⇧N` con la tarea seleccionada. El diálogo
   se titula *New Subtask* y, al aceptar, la rama se abre con la nueva seleccionada.
 - **Colgar tareas que ya existen**: *Make Subtask Of…* sobre una o varias seleccionadas del mismo
-  repositorio, o el campo *Subtask of* del diálogo. Un clic en el campo vacío enseña las tareas
-  abiertas; al escribir, busca. No ofrece la propia tarea ni las que cuelgan de ella.
+  repositorio, o el campo *Subtask of* del diálogo. Los dos enseñan **las tarjetas de la lista**,
+  agrupadas por prioridad y con sus secundarias dentro; aquí la casilla dice cuál es la elegida. Un
+  clic la elige, el buscador filtra con la misma sintaxis que el de la ventana, y `↑`/`↓` y `Enter`
+  lo hacen sin ratón. Sólo salen las abiertas, salvo que se marque *Show completed*, y nunca la
+  propia tarea ni las que cuelgan de ella.
 - **Sacarlas**: *Make Top-Level Task*, que sólo sale si alguna de las seleccionadas tiene padre.
 - **Ver**: la tarjeta de la principal lleva un contador `▸ 1/3` con las hijas directas terminadas.
   Pulsarlo (o llegar con `Tab` y dar a `Enter`) abre o cierra la rama; es independiente de la

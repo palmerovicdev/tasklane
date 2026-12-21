@@ -87,7 +87,8 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
   need. Each subtask keeps its own state, priority, tags, due date and code anchors.
 - The parent card counts what is done: click `▸ 1/3` to show its subtasks, tied to it by guide
   lines. A subtask in a state other than the tab's says which one.
-- Already have the tasks? Select them and choose **Make Subtask Of…**. **Make Top-Level Task**
+- Already have the tasks? Select them and choose **Subtasks ▸ Make Subtask Of…**,
+  then pick the parent from the same cards as the list. **Make Top-Level Task**
   takes them out again.
 - Completing a parent offers to complete its open subtasks, and reopening a subtask offers to
   reopen its parent. Deleting a parent lets you keep its subtasks or delete them too. Each is a

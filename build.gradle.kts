@@ -137,6 +137,8 @@ intellijPlatform {
                   its own state, priority, due date, tags and code anchors. Add one with
                   Cmd+Shift+N (Ctrl+Shift+N elsewhere) or <b>Add Subtask</b>, or move existing
                   tasks with <b>Make Subtask Of</b>.</li>
+              <li>Choose the parent from the same cards as the list, with a search on top.</li>
+              <li>The card menu is grouped into sections, and every entry has an icon.</li>
               <li>The parent card counts what is done. Click the counter to show its subtasks,
                   tied to it by guide lines.</li>
               <li>Completing a parent offers to complete its open subtasks, reopening a subtask

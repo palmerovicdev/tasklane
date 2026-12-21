@@ -340,7 +340,7 @@ internal class TaskEditDialog(
         if (body.isEmpty()) {
             ValidationInfo(TasklaneBundle.message(if (isNote) "dialog.note.empty" else "dialog.task.empty"), bodyField.component)
         } else {
-            anchorsField.commitPending() ?: if (isNote) null else parentField.validateSelection()
+            anchorsField.commitPending()
         }
 
     /**

@@ -129,6 +129,12 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
     var showStateName: Boolean = false
 
     /**
+     * The card is only there to be chosen: without the buttons on its right nor the copy one,
+     * which act on the task. Their place goes to the title. See `TaskCardPicker`.
+     */
+    var picking: Boolean = false
+
+    /**
      * Los términos de texto libre de la búsqueda en curso, ya normalizados, o nada. Es lo
      * que se resalta —ver [marked]— y lo que elige la línea del cuerpo de la tarjeta
      * plegada —ver [focusOf]— (2.20.0).
@@ -1374,7 +1380,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // A subtask is listed under its parent whatever its state, so the tab no longer says
         // which one it is. Only when it differs: repeating the tab's name says nothing.
         val state = config.stateOrDefault(task.stateId)
-        val named = node.isSubtask && state.id != listState
+        val named = !task.isNote && (node.isSubtask || picking) && state.id != listState
         // In a narrow window only its icon stays: it is what tells a subtask in progress apart.
         if (named) {
             keep(stateChip, stateIcon, state.name, StateIcons.of(state, config.states), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES, state, foreground)
@@ -1439,11 +1445,15 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
             chip(config.stateOrDefault(task.stateId).name, null, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
         }
 
-        copyButton.clear()
-        copyButton.icon = AllIcons.Actions.Copy
-        copyButton.foreground = foreground
-        copyButton.isVisible = true
-        iconTags[copyButton] = CopyTask(task)
+        copyButton.isVisible = !picking
+        if (picking) {
+            iconTags.remove(copyButton)
+        } else {
+            copyButton.clear()
+            copyButton.icon = AllIcons.Actions.Copy
+            copyButton.foreground = foreground
+            iconTags[copyButton] = CopyTask(task)
+        }
 
         for (index in next until chips.size) chips[index].isVisible = false
         // La prioridad está en todas: la línea también.
@@ -1543,7 +1553,8 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // medida que lo decidió.
         expandActive = false
         expand.icon = EmptyIcon.ICON_16
-        actions.isVisible = true
+        actions.isVisible = !picking
+        handles.isVisible = !picking
     }
 
     /**

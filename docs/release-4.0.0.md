@@ -19,7 +19,7 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 ## Comprobaciones observadas
 
 - `test verifyPluginProjectConfiguration buildPlugin --no-build-cache` contra el IntelliJ IDEA
-  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.205 pruebas, 0 fallos, 21 omitidas.
+  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.212 pruebas, 0 fallos, 21 omitidas.
 - El descriptor del ZIP indica `4.0.0`, `since-build 261.27258.48` y las notas de esta versión.
 - Los métodos de la plataforma que estrenan las clases nuevas no están marcados como internos ni
   obsoletos en la 2026.3.1.
@@ -28,7 +28,8 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 ## Pendiente antes de publicar
 
 - Probar en el IDE: `⌘⇧N`, *Make Subtask Of…*, completar y reabrir con la casilla, borrar una
-  principal con hijas y deshacerlo, el campo *Subtask of*, y lo mismo en el tablero.
+  principal con hijas y deshacerlo, el campo *Subtask of* (se abre
+  con las tarjetas, elige con un clic, y `Escape` cierra la lista sin cerrar el diálogo), y lo mismo en el tablero.
 - Pasar el Plugin Verifier contra la 2026.1.5: descarga IDEs completos, así que no se ha hecho. El
   Marketplace lo ejecuta al subir el ZIP.
 - El ZIP no lleva el índice de opciones de búsqueda: sólo se genera al compilar contra la
