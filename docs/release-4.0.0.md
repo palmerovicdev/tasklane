@@ -19,7 +19,7 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 ## Comprobaciones observadas
 
 - `test verifyPluginProjectConfiguration buildPlugin --no-build-cache` contra el IntelliJ IDEA
-  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.212 pruebas, 0 fallos, 21 omitidas.
+  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.211 pruebas, 0 fallos, 21 omitidas.
 - El descriptor del ZIP indica `4.0.0`, `since-build 261.27258.48` y las notas de esta versión.
 - Los métodos de la plataforma que estrenan las clases nuevas no están marcados como internos ni
   obsoletos en la 2026.3.1.
@@ -40,4 +40,4 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 ## Artefacto
 
 - `build/distributions/tasklane-4.0.0.zip`
-- SHA-256: `67c3b069782707876e151cf3d3fe335850f63ab2dbccc0b58fe3a62eaa86b3a4`
+- SHA-256: `31a1eae5d0ed0e39ab0677ea0ea3e1aebb8c07785cf102a0af4181e91e4790f8`
