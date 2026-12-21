@@ -10,6 +10,12 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [3.0.1]
+
+### Corregido
+- Crear una tarea desde un comentario TODO con `Alt+Enter` conserva el comentario en el
+  código y mantiene el ancla de la tarea en esa línea.
+
 ## [3.0.0]
 
 ### Añadido

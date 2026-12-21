@@ -131,6 +131,11 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>3.0.1 &mdash; keep TODO comments in code</h3>
+            <ul>
+              <li>Creating a Tasklane task from a TODO comment with <code>Alt+Enter</code>
+                  keeps the comment in the code and anchors the task to that line.</li>
+            </ul>
             <h3>3.0.0 &mdash; notes</h3>
             <ul>
               <li><b>Notes</b>: things worth remembering about the code that are not work to do.

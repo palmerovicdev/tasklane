@@ -31,7 +31,7 @@ This is the part I use the most.
 - **The editor shows it.** Anchored lines get a mark in the priority colour, either a gutter icon or an inline `TODO` pill (your choice). Hover it to see the task, its tags and even its screenshots. Click it and the task opens in Tasklane.
 - **The card shows the code.** Expand an anchored card and you see the current code of that block, read live from the file. One click takes you back to the exact line and column.
 - **Anchors follow the code.** Adding lines above, re-indenting or moving the function a bit doesn't break them, because they're re-found by their text. Rename or move the file from the IDE, even with a refactoring, and the anchor goes with it. If the file disappears, the anchor shows as broken instead of silently doing nothing.
-- **`Alt+Enter` on a `// TODO`** turns it into an anchored task and removes the comment. *Import TODO Comments…* pulls in every TODO in the project without touching the code.
+- **`Alt+Enter` on a `// TODO`** creates an anchored task and keeps the comment. *Import TODO Comments…* pulls in every TODO in the project without touching the code.
 - **GitHub-style ranges work too**: paste `src/Login.kt:42-58` or `#L42-L58` into the dialog, with path autocompletion.
 
 [📷 02-anchor-tasks-to-code.png]

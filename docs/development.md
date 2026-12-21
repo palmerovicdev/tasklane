@@ -43,7 +43,7 @@ Community que descargar—, y ahí sí se detecta cualquier uso accidental de un
 
 ```bash
 ./gradlew test                             # tests de dominio, búsqueda, almacén y renderer, sin IDE
-./gradlew buildPlugin                      # -> build/distributions/tasklane-3.0.0.zip
+./gradlew buildPlugin                      # -> build/distributions/tasklane-3.0.1.zip
 ./gradlew runIde                           # lanza un IDE sandbox con el plugin
 ./gradlew verifyPluginProjectConfiguration # chequea targets y sinceBuild
 ./gradlew verifyPlugin -PlocalIdePath=     # Plugin Verifier (descarga IDEs completos)
@@ -59,9 +59,9 @@ por escenario en los tres sistemas. Los techos son los presupuestos de cada fase
 EDT, 50 ms para editar, 150 MB de heap— y no cifras de un portátil, así que un runner más
 lento no los rompe sin que algo haya empeorado. Deja las cifras de cada noche en un CSV.
 
-## Preparar la 3.0.0 para Marketplace
+## Preparar la 3.0.1 para Marketplace
 
-El paquete publicable es `build/distributions/tasklane-3.0.0.zip`. Generarlo con la
+El paquete previsto es `build/distributions/tasklane-3.0.1.zip`. Generarlo con la
 plataforma mínima, no con la ruta de un IDE local, para incluir las opciones de búsqueda.
 Con la 2026.1.5 ya en la caché de Gradle, `--offline` evita cualquier descarga:
 
@@ -69,12 +69,12 @@ Con la 2026.1.5 ya en la caché de Gradle, `--offline` evita cualquier descarga:
 ./gradlew clean test verifyPluginProjectConfiguration buildPlugin -PlocalIdePath= --offline --no-configuration-cache --no-build-cache
 ```
 
-Comprobar que el descriptor del ZIP y las notas indican `3.0.0`, que se incluye el índice
+Comprobar que el descriptor del ZIP y las notas indican `3.0.1`, que se incluye el índice
 de opciones y que el verificador no informa incompatibilidades con los IDEs seleccionados.
 Las pruebas unitarias no sustituyen la comprobación en el IDE de la vista de notas, el
-diálogo de nota y revelar una nota desde *Search Everywhere*.
-El informe de esta preparación está en [`release-3.0.0.md`](release-3.0.0.md) y distingue
-los resultados observados de los pendientes.
+diálogo de nota y revelar una nota desde *Search Everywhere*. También hay que comprobar
+que crear una tarea desde un TODO conserva el comentario en el código.
+El informe de esta preparación está en [`release-3.0.1.md`](release-3.0.1.md).
 
 La firma utiliza la configuración existente, si se proporcionan las credenciales de firma.
 Preparar el ZIP no publica nada: la subida a Marketplace es una acción separada.

@@ -341,9 +341,9 @@
                 state in capitals (<code>TODO</code>, <code>DOING</code>) and showing the task's
                 <b>screenshots</b> in its tooltip. Or no mark at all.</li>
             <li><b>TODO comments become tasks.</b> <code>Alt+Enter</code> on a <code>TODO</code>
-                offers <i>Move TODO to Tasklane</i>: the task is anchored to that line and tagged
-                with the keyword, and the comment leaves the code &mdash; <code>&#8984;Z</code> in
-                the editor puts it back. <i>Import TODO Comments&hellip;</i> turns every TODO in
+                offers <i>Create Tasklane task from TODO</i>: the task is anchored to that line
+                and tagged with the keyword, while the comment stays in the code.
+                <i>Import TODO Comments&hellip;</i> turns every TODO in
                 the project into a task in one go, without touching the code, and never imports
                 one twice. Both use the IDE's own TODO patterns.</li>
             <li><b>Only open tasks are marked</b>, and a mark goes the moment its task is done.
