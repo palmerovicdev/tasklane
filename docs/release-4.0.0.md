@@ -19,7 +19,7 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 ## Comprobaciones observadas
 
 - `test verifyPluginProjectConfiguration buildPlugin --no-build-cache` contra el IntelliJ IDEA
-  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.211 pruebas, 0 fallos, 21 omitidas.
+  2026.3.1 instalado, sin descargar ningún IDE: build correcto; 1.213 pruebas, 0 fallos, 21 omitidas.
 - El descriptor del ZIP indica `4.0.0`, `since-build 261.27258.48` y las notas de esta versión.
 - Los métodos de la plataforma que estrenan las clases nuevas no están marcados como internos ni
   obsoletos en la 2026.3.1.
@@ -35,9 +35,13 @@ una versión anterior del plugin abre esa base **en sólo lectura**. Está avisa
 - El ZIP no lleva el índice de opciones de búsqueda: sólo se genera al compilar contra la
   plataforma mínima, que ya no está en la caché de Gradle. Sin él, la búsqueda de *Settings* no
   encuentra las opciones de Tasklane por su texto; el resto funciona igual.
-- Las diez diapositivas de `docs/marketplace/` siguen valiendo, pero ninguna enseña las secundarias.
+- Subir a mano al carrusel las diapositivas nuevas: `11-break-tasks-into-subtasks.png` y
+  `12-notes-next-to-your-tasks.png`. Las diez anteriores siguen valiendo.
+- Llevar a `main` las cinco capturas rehechas de `docs/screenshots/` (`context-menu`, `edit-task`,
+  `expanded-card`, `new-task`, `tool-window`): la ficha las carga desde ahí, y mientras tanto
+  enseña las antiguas.
 
 ## Artefacto
 
 - `build/distributions/tasklane-4.0.0.zip`
-- SHA-256: `31a1eae5d0ed0e39ab0677ea0ea3e1aebb8c07785cf102a0af4181e91e4790f8`
+- SHA-256: `e2f11a120f9659709e0defba986ec88dc8e10f253cfcd9d5da5b868e621b5c12`

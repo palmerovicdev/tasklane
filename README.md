@@ -83,6 +83,8 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
 
 ### Break a task into subtasks
 
+![The Tasklane list with "Sessions that survive a restart" open over its three subtasks, one of them done, tied to it by guide lines, and the 1/3 counter on the parent card](docs/marketplace/11-break-tasks-into-subtasks.png)
+
 - **Add Subtask** (`⌘⇧N`, or right-click a task) creates a task inside another, as deep as you
   need. Each subtask keeps its own state, priority, tags, due date and code anchors.
 - The parent card counts what is done: click `▸ 1/3` to show its subtasks, tied to it by guide
@@ -163,6 +165,8 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
   day for each task.
 
 ### Notes next to your tasks
+
+![The Notes view of the tool window: four notes with their code anchors, tags and a half-done checklist, without state, priority or due date](docs/marketplace/12-notes-next-to-your-tasks.png)
 
 Not everything worth writing down is work to do. **Notes** (3.0.0) live in their own view of
 the Tasklane window, one click away from your tasks: Markdown, tags, code anchors,
