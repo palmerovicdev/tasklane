@@ -83,14 +83,15 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
 
 ### Break a task into subtasks
 
-- Right-click a task and choose **Add Subtask**, or select a parent in the task editor.
-  Any task can have children; each child keeps its own state, priority and other details.
-- Expand the hierarchy on the parent card to see its children, including completed ones.
-  The hierarchy control is separate from the control that expands the card's content.
-- Complete the children before closing their parent. Reopen a closed parent before
-  reopening one of its children. Use **Remove Parent** to make a child a top-level task.
-- Deleting a parent asks for confirmation and keeps unselected direct children as
-  top-level tasks. Undo restores the links when the operation fits the undo limit.
+- **Add Subtask** (`⌘⇧N`, or right-click a task) creates a task inside another, as deep as you
+  need. Each subtask keeps its own state, priority, tags, due date and code anchors.
+- The parent card counts what is done: click `▸ 1/3` to show its subtasks, tied to it by guide
+  lines. A subtask in a state other than the tab's says which one.
+- Already have the tasks? Select them and choose **Make Subtask Of…**. **Make Top-Level Task**
+  takes them out again.
+- Completing a parent offers to complete its open subtasks, and reopening a subtask offers to
+  reopen its parent. Deleting a parent lets you keep its subtasks or delete them too. Each is a
+  single `⌘Z`.
 
 ### Every state at a glance
 
@@ -213,6 +214,7 @@ On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Every action is listed
 | `⇧⇧` | Search tasks in Search Everywhere | Anywhere |
 | `⌘K` | Focus the search field | Tool window |
 | `⌘N` | New task in the current state | Task list |
+| `⌘⇧N` | New subtask of the selected task | Task list |
 | `Enter` | Edit the task | Task list |
 | `Space` | Complete / reopen | Task list |
 | `1` … `9` | Set the priority | Task list |

@@ -10,6 +10,25 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [4.0.0]
+
+### Añadido
+- **Tareas secundarias:** una tarea puede tener otras dentro, a cualquier profundidad, y cada una
+  conserva su estado, prioridad, fecha, etiquetas, anclas e imágenes. Se crean con *Add Subtask…*
+  o `⌘⇧N`, y *Make Subtask Of…* cuelga de otra las que ya existen, de una en una o varias a la vez.
+  *Make Top-Level Task* las saca.
+- **Contador en la tarjeta** de la principal, `▸ 1/3`, que abre y cierra la rama. Unas líneas unen
+  cada hija con su padre, y la que está en otro estado que el de la pestaña dice cuál.
+- **Preguntas en vez de rechazos:** completar una principal ofrece completar sus hijas abiertas;
+  reabrir una hija, o crearla bajo un padre cerrado, ofrece reabrirlo; borrar una principal deja
+  elegir entre conservar las hijas o borrar la rama entera. Cada una es un solo `⌘Z`.
+- La jerarquía viaja en la exportación e importación de Tasklane, y al copiar un estado o un grupo
+  las secundarias salen con sangría.
+
+### Compatibilidad
+- **Cambia el esquema de la base** (versión 2). Se migra sola al abrir el proyecto y no se pierde
+  nada, pero una versión anterior del plugin abrirá esa base **en sólo lectura**.
+
 ## [3.0.1]
 
 ### Corregido

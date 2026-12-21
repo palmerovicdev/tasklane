@@ -20,8 +20,8 @@ Branch: feat/task-hierarchy; delivery: ask-on-risk; estimated size exceeds 400 a
 - [x] T2 (S2, S5) — inline: paginated hierarchical list, expand/collapse, ordering and tests. Risk: items 3, 4. Commit `4c2f18b`.
 - [x] T3 (S4, S5) — inline: create/edit parent selection, context actions, safe delete and tests. Risk: items 1, 3. Commit `523f3f1` (import/export/settings) and this commit (UI).
 - [x] T4 (S1, S5) — inline: search/reveal, import/export integrity, docs and integration checks. Risk: items 1, 3. Commit `523f3f1` and this commit.
-- [ ] T5 (S6) — inline: subtask UI/UX pass (chip, guides, own state, guided completion, delete choice, parent picker). Risk: item 1 (deleting a whole branch is a new destructive option, undoable).
-- [ ] T6 (S7) — inline: release material and local build. Risk: item 5.
+- [x] T5 (S6) — inline: subtask UI/UX pass (chip, guides, own state, guided completion, delete choice, parent picker). Risk: item 1 (deleting a whole branch is a new destructive option, undoable). Commits `dbc7165`, `b668c6d`.
+- [x] T6 (S7) — inline: release material and local build. Risk: item 5.
 
 ## Log
 
@@ -66,3 +66,9 @@ Committed in five reviewable slices on `feat/task-hierarchy`: `f7c390b` storage 
 User request, verbatim: «revisa a fondo la funcionalidad nueva de tareas y subtareas y tal y vamos a mejorar lo que peuda mejorra paa ue la ui/ux sea la mejor posible, vamos a hacer los cambios respectivos». Later the same day: «al terminar vamos a actualizar toda la info del pluginy todo lo necesario para publicar perfe a marketpplace, fijate que no descargues un ide nuevo apra probar, usa el que ya se tiene».
 
 Defects found by reading the code: *Move To* and the previous/next state actions used the tab's state, so a Done subtask in the To Do tab could not be moved to To Do; the drag grip on a subtask wrote an order its list ignores; creating or editing against a closed parent, or choosing a descendant as parent, was rejected after the dialog closed and the typed text was lost; completing a parent with open subtasks only produced a balloon; the hierarchy arrow sat next to the card's own expand arrow, was not reachable with Tab and took width from the title; a subtask in another state did not say which.
+
+### L9 — T5 and T6 closed (2026-12-21)
+
+T5 in `dbc7165`. An independent verifier ran against it: Delete All with undo and redo restored identical rows; two blockers in the toggle of mixed selections (114 of 1,350 exhaustive cases refused; a task selected under two tag groups closed only its subtasks). Both fixed in `b668c6d` with `HierarchyToggleTest`; the same probe rerun gave 0 refusals of 1,350. Advisories fixed too: the order of a task created in a batch for another repository, and previous/next state from a hidden state. Left open: a board drop on the "load more" row inside an open branch lands at the end; undo does not restore `updatedAt` below the millisecond (pre-existing); a default state that is also terminal cannot reopen a parent.
+
+T6: version 4.0.0 (large feature and schema 2). The 3.0.1 work of the main checkout was copied to this branch in `ceb1f4c`; the main checkout is untouched. Full suite, no build cache: 1,205 tests, 0 failures, 21 skipped. ZIP `build/distributions/tasklane-4.0.0.zip`, SHA-256 `67c3b069782707876e151cf3d3fe335850f63ab2dbccc0b58fe3a62eaa86b3a4`. Not done: live IDE test, Plugin Verifier (downloads IDEs), searchable options index (needs the 2026.1.5 platform, no longer cached). Engram mirror pending: tool unavailable.

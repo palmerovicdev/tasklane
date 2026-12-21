@@ -236,8 +236,9 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
     llevan más tareas primero, y quita la elegida de todas. Sin mirar mayúsculas, como el
     resto: `API` no se suma a una tarea que ya lleva `api`.
   - Las entradas de *Due ▸* y *Add…* son acciones del *Keymap*: «Due Today» puede tener tecla.
-- **Borrar** con `Supr` o *Delete*. Si la selección incluye una tarea con secundarias,
-  pide confirmación y conserva como principales las hijas que no se hayan seleccionado.
+- **Borrar** con `Supr` o *Delete*. Si la selección deja secundarias
+  sin seleccionar, pregunta: *Keep Subtasks* las conserva como principales y *Delete All* borra
+  la rama entera. Borrar un grupo completo siempre conserva las que están fuera de él.
   El borrado **se deshace**: sale un aviso
   *«3 tasks deleted — Undo»* que devuelve lo borrado tal como estaba —mismas fechas, mismo
   sitio, mismas imágenes—, aunque después se hayan hecho otras cosas.
@@ -259,17 +260,26 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
 
 ### Tareas secundarias
 
-Una secundaria es una tarea completa: conserva su estado, prioridad, fecha, etiquetas,
-anclas e imágenes, y puede tener sus propias secundarias. Para crearla, usa *Add Subtask*
-en el menú contextual de una tarea o selecciona una tarea padre en el diálogo de creación.
-El selector busca tareas del mismo repositorio. *Remove Parent* la convierte en principal;
-también se puede quitar o cambiar el padre desde el editor.
+Desde la 4.0.0 una tarea puede tener otras dentro, a cualquier profundidad. Una secundaria es
+una tarea completa: conserva su estado, prioridad, fecha, etiquetas, anclas e imágenes.
 
-La fila principal aparece en su pestaña y muestra un control con el progreso de sus hijas
-directas. Al desplegarla se ven las secundarias con sus propios estados y colores, incluso
-si están terminadas o pertenecen a otra pestaña. Este control es independiente del que
-despliega el contenido de la tarjeta. Una principal no puede pasar a un estado terminal
-mientras tenga hijas abiertas; para reabrir una hija hay que reabrir antes su padre cerrado.
+- **Crear**: *Add Subtask…* en el menú contextual, o `⌘⇧N` con la tarea seleccionada. El diálogo
+  se titula *New Subtask* y, al aceptar, la rama se abre con la nueva seleccionada.
+- **Colgar tareas que ya existen**: *Make Subtask Of…* sobre una o varias seleccionadas del mismo
+  repositorio, o el campo *Subtask of* del diálogo. Un clic en el campo vacío enseña las tareas
+  abiertas; al escribir, busca. No ofrece la propia tarea ni las que cuelgan de ella.
+- **Sacarlas**: *Make Top-Level Task*, que sólo sale si alguna de las seleccionadas tiene padre.
+- **Ver**: la tarjeta de la principal lleva un contador `▸ 1/3` con las hijas directas terminadas.
+  Pulsarlo (o llegar con `Tab` y dar a `Enter`) abre o cierra la rama; es independiente de la
+  flecha que despliega el contenido. Unas líneas unen cada hija con su padre, y la que está en un
+  estado distinto al de la pestaña lo lleva escrito, o sólo su icono si no hay sitio.
+- **Dónde salen**: debajo de su principal, en la pestaña de **ésta**, tengan el estado que tengan.
+- **Orden**: marcadas, prioridad y fecha. El orden manual es sólo de las principales.
+
+Una principal terminada no puede tener secundarias abiertas. En vez de rechazar el cambio,
+Tasklane pregunta: al completar la principal ofrece *Complete All*, y al reabrir una hija —o
+crearla bajo un padre cerrado— ofrece reabrir también sus padres. El diálogo pregunta antes de
+cerrarse, así que cancelar no pierde lo escrito. Todo entra en un solo `⌘Z`.
 
 ### Pegar y soltar en la lista
 
@@ -1102,6 +1112,7 @@ actúan al pulsarlos.
 | `⌘K` | Foco en la búsqueda | Sólo dentro de la Tool Window, así que no compite con *Commit* |
 | `Enter` | Editar la tarea seleccionada | Dentro del árbol. Sobre «N more», trae la página siguiente |
 | `⌘N` | Nueva tarea en este estado | Dentro del árbol (2.25.0): lo que hace `⌘N` en cualquier lista del IDE |
+| `⌘⇧N` | Nueva tarea secundaria de la seleccionada | Dentro del árbol (4.0.0) |
 | `Espacio` | Completar / reabrir las seleccionadas | Dentro del árbol. Toda la selección es una operación y un paso de `⌘Z` |
 | `F3` (macOS) / `F11` | Marcar las seleccionadas | Dentro del árbol: la tecla del marcador del IDE, sea cual sea en tu keymap |
 | `1` … `9` | Cambiar la prioridad de la selección | Dentro del árbol, en el orden de *Priority ▸*: `1` es la más alta. El menú enseña la de cada una |

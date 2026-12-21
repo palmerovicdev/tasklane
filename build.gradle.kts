@@ -131,6 +131,20 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>4.0.0 &mdash; subtasks</h3>
+            <ul>
+              <li><b>Subtasks</b>: break a task into smaller ones, as deep as you need. Each keeps
+                  its own state, priority, due date, tags and code anchors. Add one with
+                  Cmd+Shift+N (Ctrl+Shift+N elsewhere) or <b>Add Subtask</b>, or move existing
+                  tasks with <b>Make Subtask Of</b>.</li>
+              <li>The parent card counts what is done. Click the counter to show its subtasks,
+                  tied to it by guide lines.</li>
+              <li>Completing a parent offers to complete its open subtasks, reopening a subtask
+                  offers to reopen its parent, and deleting a parent lets you keep its subtasks or
+                  delete them too. Each is a single Undo.</li>
+              <li>The database is upgraded when you open the project, keeping all your tasks.
+                  Older versions of Tasklane open an upgraded database read-only.</li>
+            </ul>
             <h3>3.0.1 &mdash; keep TODO comments in code</h3>
             <ul>
               <li>Creating a Tasklane task from a TODO comment with <code>Alt+Enter</code>

@@ -19,6 +19,7 @@ Here's everything it does. It's a long list, sorry 😅
 - **One list per Git repository.** Several repos in the same project? Each one gets its own tasks, with a selector to switch and a toggle to search all of them at once. Submodules count too. No Git? It falls back to the project root.
 - **States as tabs**, with live counts that respect your search and filter. The defaults are To Do / In Progress / Review / Done, but you can have whatever states you want. The row scrolls sideways if they don't fit.
 - **A card per task**: priority stripe, a checkbox to complete it, a title of up to three lines, one line of the body, and badges for priority, code anchors, due date, tags, links, images and date.
+- **Subtasks**, as deep as you need. The parent card shows a `1/3` counter you click to open the branch, and each subtask keeps its own state, priority, tags and anchors. `⌘⇧N` / `Ctrl+Shift+N` adds one, and *Make Subtask Of…* moves tasks you already have.
 - **Bookmarks** pin a task to the top of its group, whatever its priority.
 - **View filter**: All / Open / Overdue / Bookmarked, on top of whatever you're searching.
 - **Empty repo?** The list shows you how to get started, with the shortcuts.
