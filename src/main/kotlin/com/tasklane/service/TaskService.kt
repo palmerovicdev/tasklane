@@ -691,7 +691,11 @@ class TaskService(
                         // recolocaría nada.
                         config = before.config,
                         tasks = store.tasks(reducer.targetsOf(command)),
-                        nextOrder = { store.nextOrder(repo) },
+                        // A Batch has no repository of its own, but the task it creates does.
+                        nextOrder = {
+                            val created = (command as? TaskCommand.Batch)?.commands?.firstOrNull { it is TaskCommand.Create }
+                            store.nextOrder(created?.repo ?: repo)
+                        },
                     )
                     val plan = reducer.plan(subject, command)
                     if (onChange != null) {

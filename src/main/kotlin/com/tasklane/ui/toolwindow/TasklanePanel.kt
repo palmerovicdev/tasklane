@@ -41,6 +41,7 @@ import com.intellij.util.ui.tree.TreeUtil
 import com.tasklane.TasklaneBundle
 import com.tasklane.data.config.TasklaneConfigService
 import com.tasklane.diagnostics.TasklaneMetrics
+import com.tasklane.domain.command.HierarchyToggle
 import com.tasklane.domain.command.RepoScoped
 import com.tasklane.domain.command.TaskCommand
 import com.tasklane.domain.export.ExportScope
@@ -1856,7 +1857,8 @@ internal class TasklanePanel(
     }
 
     /** Completes or reopens [tasks] as **one** operation, with whatever the hierarchy needs. */
-    private fun toggle(tasks: List<Task>) {
+    private fun toggle(selected: List<Task>) {
+        val tasks = HierarchyToggle.of(selected, { isTerminal(it.stateId) }, service::taskPath)
         val extra = companions(tasks) ?: return
         service.applyAll(tasks.map { TaskCommand.ToggleComplete(it.repo, it.id) } + extra)
     }
@@ -2075,8 +2077,11 @@ internal class TasklanePanel(
      * Where `⇧⌥←/→` takes the selection. From **its own** state and not from the tab's: a
      * subtask is listed under its parent and may be in any other one. Mixed, from the tab's.
      */
-    fun moveTarget(delta: Int): StateId? =
-        neighbourState(delta, selectedTasks().map { it.stateId }.distinct().singleOrNull() ?: stateId)
+    fun moveTarget(delta: Int): StateId? {
+        // A state hidden from the tabs has no neighbours: then too, from the tab's.
+        val own = selectedTasks().map { it.stateId }.distinct().singleOrNull()?.takeIf(::shown)
+        return neighbourState(delta, own ?: stateId)
+    }
 
     /** Cambia de pestaña al estado vecino. Es el `Alt+←/→` que se perdió al bajarlas al panel. */
     fun selectNeighbourState(delta: Int) {
