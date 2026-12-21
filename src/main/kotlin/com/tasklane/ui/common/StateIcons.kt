@@ -1,6 +1,7 @@
 package com.tasklane.ui.common
 
 import com.intellij.ui.JBColor
+import com.intellij.ui.scale.JBUIScale
 import com.intellij.util.ui.GraphicsUtil
 import com.intellij.util.ui.JBUI
 import com.tasklane.domain.model.TaskState
@@ -69,7 +70,7 @@ private class StateIcon(private val fill: Float?) : Icon {
         try {
             GraphicsUtil.setupAAPainting(g2)
             g2.translate(x, y)
-            val scale = JBUI.scale(1f)
+            val scale = JBUIScale.scale(1f)
             g2.scale(scale.toDouble(), scale.toDouble())
             g2.color = STROKE
             if (fill == null) {

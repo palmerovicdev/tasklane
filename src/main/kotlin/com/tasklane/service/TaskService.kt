@@ -72,6 +72,10 @@ import com.tasklane.search.LinearScanIndex
 import com.tasklane.search.TaskSearchIndex
 import com.tasklane.paging.TaskPager
 import com.tasklane.repo.RepositoryRegistry
+import java.util.concurrent.CompletableFuture
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -82,7 +86,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -1260,11 +1263,23 @@ class TaskService(
         if (workspace.selectedRepo == repo.value) {
             workspace.selectedRepo = _snapshot.value.activeRepo.value
         }
-        runCatching { runBlocking { files?.delete(repo) { onProgress(Removal.FILES, it) } } }.onFailure { e ->
+        runCatching { blocking { files?.delete(repo) { onProgress(Removal.FILES, it) } } }.onFailure { e ->
             thisLogger().warn("Tasklane: no se pudo borrar el directorio de $repo", e)
         }
         // Sin datos en disco ni en la base, el catálogo deja de conservar la entrada.
         registry.refresh()
+    }
+
+    /**
+     * Waits here for [block], which starts on this thread and is never cancelled.
+     *
+     * Not `runBlocking`: compiled against 2026.3 it becomes a method that the coroutines of 2026.1
+     * and 2026.2 do not have.
+     */
+    private fun <T> blocking(block: suspend () -> T): T {
+        val done = CompletableFuture<Result<T>>()
+        block.startCoroutine(Continuation(EmptyCoroutineContext) { done.complete(it) })
+        return done.get().getOrThrow()
     }
 
     /** En qué va [removeRepo]. */

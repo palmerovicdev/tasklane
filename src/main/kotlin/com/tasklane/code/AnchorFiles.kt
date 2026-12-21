@@ -190,7 +190,8 @@ internal class AnchorFiles(
     }
 
     override fun dispose() {
-        work.close()
+        // With its argument: the default one is a different method in each platform version.
+        work.close(null)
     }
 
     private sealed interface Work {

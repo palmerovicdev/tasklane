@@ -131,6 +131,12 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>4.0.1</h3>
+            <ul>
+              <li>Fixed: errors on 2026.1 and 2026.2 when opening the board, creating the first
+                  task from the code, removing a repository or closing a project.</li>
+              <li>Fixed: when choosing a parent, a subtask in another state was listed twice.</li>
+            </ul>
             <h3>4.0.0 &mdash; subtasks</h3>
             <ul>
               <li><b>Subtasks</b>: break a task into smaller ones, as deep as you need. Each keeps

@@ -10,6 +10,14 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [4.0.1]
+
+### Corregido
+- **Errores en la 2026.1 y la 2026.2** al abrir el tablero, al crear la primera tarea desde el
+  código, al quitar un repositorio y al cerrar el proyecto: el paquete usaba llamadas que sólo
+  existen en la 2026.3.
+- Al elegir la tarea padre, una secundaria en otro estado salía dos veces.
+
 ## [4.0.0]
 
 ### Añadido

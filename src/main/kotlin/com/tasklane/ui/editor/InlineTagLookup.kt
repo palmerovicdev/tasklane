@@ -29,11 +29,14 @@ internal class InlineTagLookup(
     private val config: TasklaneConfig,
     private val body: MarkdownField,
     private val tags: TagChipsField,
-    private val parent: Disposable,
+    parent: Disposable,
 ) {
     private var generation = 0
 
+    private var closed = false
+
     init {
+        Disposer.register(parent) { closed = true }
         body.component.addDocumentListener(object : DocumentListener {
             override fun documentChanged(event: DocumentEvent) {
                 generation++
@@ -49,7 +52,7 @@ internal class InlineTagLookup(
     }
 
     private fun suggest(version: Int) {
-        if (version != generation || Disposer.isDisposed(parent) || project.isDisposed) return
+        if (version != generation || closed || project.isDisposed) return
         val editor = body.component.editor ?: return
         if (!editor.contentComponent.isFocusOwner || editor.caretModel.caretCount != 1 ||
             LookupManager.getActiveLookup(editor) != null) return
@@ -60,7 +63,7 @@ internal class InlineTagLookup(
             val candidates = InlineTagCompletion.suggestions(counts, "", taken)
                 .sortedByDescending { it.tag.startsWith(prefix.typed, ignoreCase = true) }
             ApplicationManager.getApplication().invokeLater({
-                if (version != generation || Disposer.isDisposed(parent) || project.isDisposed || editor.isDisposed ||
+                if (version != generation || closed || project.isDisposed || editor.isDisposed ||
                     !editor.contentComponent.isFocusOwner || editor.caretModel.caretCount != 1 ||
                     LookupManager.getActiveLookup(editor) != null ||
                     InlineTagCompletion.at(editor.document.text, editor.caretModel.offset) != prefix || candidates.isEmpty()) return@invokeLater

@@ -2,6 +2,7 @@ package com.tasklane.ui.actions
 
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
+import com.intellij.openapi.actionSystem.ex.ActionUtil
 import com.intellij.openapi.project.DumbAwareToggleAction
 import com.intellij.openapi.wm.ToolWindowManager
 import com.tasklane.ui.toolwindow.TasklanePanel
@@ -17,7 +18,9 @@ internal class ToggleNotesAction : DumbAwareToggleAction() {
     override fun getActionUpdateThread() = ActionUpdateThread.EDT
 
     /** Con su nombre al lado del icono: en la barra es un botón que se lee, no uno más. */
-    override fun displayTextInToolbar(): Boolean = true
+    init {
+        templatePresentation.putClientProperty(ActionUtil.SHOW_TEXT_IN_TOOLBAR, true)
+    }
 
     override fun update(e: AnActionEvent) {
         super.update(e)

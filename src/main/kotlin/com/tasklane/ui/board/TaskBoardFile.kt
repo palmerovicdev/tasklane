@@ -2,7 +2,7 @@ package com.tasklane.ui.board
 
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
-import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.fileTypes.FileType
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
@@ -104,7 +104,7 @@ internal class TaskBoardFiles(project: Project) {
 
         /** Abre el tablero, o va a su pestaña si ya está abierta. */
         fun open(project: Project) {
-            FileEditorManager.getInstance(project).openFile(of(project), true)
+            OpenFileDescriptor(project, of(project)).navigate(true)
         }
     }
 }
