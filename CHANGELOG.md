@@ -10,7 +10,7 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
-## [Unreleased]
+## [4.1.0]
 
 ### Añadido
 - **Otro programa puede tener la misma base abierta a la vez**, como la versión de terminal de
@@ -34,8 +34,15 @@ Todas las versiones publicables del plugin. El formato sigue
 - Deshacer y rehacer ya no se atascan si entretanto se borró o se terminó la principal, o se le puso
   una secundaria abierta: la secundaria vuelve suelta, la principal sigue abierta, y lo demás se
   aplica.
+- Si *Export and Remove* se queda a medias, el aviso dice dónde está la copia entera y que hay que
+  guardarla antes de reintentar.
 - Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
   reparación.
+
+### Compatibilidad
+- **No cambia el esquema de la base** (sigue en la versión 2): la `4.0.1` abre lo que escribe la
+  `4.1.0`. Pero no uses una versión anterior a la vez que otro programa que escriba en la base: no
+  se entera de lo que cambia por fuera.
 
 ## [4.0.1]
 

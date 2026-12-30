@@ -131,6 +131,26 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>4.1.0 &mdash; ready to share the database</h3>
+            <ul>
+              <li><b>Another program can use the same task database at the same time.</b> Neither
+                  loses what the other writes, and changes made outside show up in the tool
+                  window, the status bar and the editor within a second.</li>
+              <li><b>The task dialog closes only once the task is saved.</b> If it cannot be saved,
+                  the dialog stays open with everything you wrote and tells you why.</li>
+              <li>If the task you are editing is deleted elsewhere, the dialog offers to create it
+                  again with your text.</li>
+              <li>Fixed: editing a task saves only what you touched. It used to put back the other
+                  fields as they were when the dialog opened, undoing what an agent had changed
+                  meanwhile.</li>
+              <li>Fixed: Undo and Redo no longer get stuck when a parent task was deleted or
+                  completed in between.</li>
+              <li>Fixed: <b>Export and Remove</b> says what to do with the exported copy when it
+                  could not finish removing the tasks.</li>
+              <li>Fixed: a damaged database is reported as soon as it is noticed while
+                  reading.</li>
+            </ul>
+            <p><b>Compatibility:</b> no database schema change.</p>
             <h3>4.0.1</h3>
             <ul>
               <li>Fixed: errors on 2026.1 and 2026.2 when opening the board, creating the first
