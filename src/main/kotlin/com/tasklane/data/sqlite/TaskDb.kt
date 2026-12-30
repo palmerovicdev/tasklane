@@ -189,7 +189,7 @@ internal class TaskDb private constructor(
          */
         fun open(dir: Path): TaskDb? = try {
             Files.createDirectories(dir)
-            create(dir.resolve(FILE_NAME))
+            create(dir.resolve(FILE_NAME)).also(::acceptWriters)
         } catch (e: Exception) {
             thisLogger().warn("Tasklane: no se pudo abrir la base de tareas en $dir", e)
             null
@@ -208,7 +208,7 @@ internal class TaskDb private constructor(
             if (StoreRecovery.pending(dir)) return Opening.Damaged("pending")
             return try {
                 Files.createDirectories(dir)
-                Opening.Ready(create(dir.resolve(FILE_NAME)))
+                Opening.Ready(create(dir.resolve(FILE_NAME)).also(::acceptWriters))
             } catch (e: Exception) {
                 if (StoreRecovery.isCorruption(e)) {
                     thisLogger().warn("Tasklane: la base de tareas en $dir está dañada", e)
@@ -219,6 +219,17 @@ internal class TaskDb private constructor(
                     Opening.Unavailable(e)
                 }
             }
+        }
+
+        /**
+         * Ver [TaskStore.acceptWriters]. No la llama [createAt]: la base que la recuperación
+         * construye aparte no es todavía la de nadie. Y que falle no impide abrir: lo peor que
+         * pasa es que el otro programa siga sin escribir.
+         */
+        private fun acceptWriters(db: TaskDb) {
+            if (db.readOnly) return
+            runCatching { TaskStore(db).acceptWriters(System.currentTimeMillis()) }
+                .onFailure { thisLogger().warn("Tasklane: no se pudo apuntar que la base admite otro escritor", it) }
         }
 
         /** El diario de WAL de una base. Ver [dirty]. */

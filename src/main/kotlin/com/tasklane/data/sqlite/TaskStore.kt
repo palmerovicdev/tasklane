@@ -1589,6 +1589,30 @@ internal class TaskStore(private val db: TaskDb) {
         n,
     )
 
+    /**
+     * Deja dicho que esta base admite otro escritor, y olvida los repositorios que una sesión
+     * que no terminó dejó a medio quitar. Lo llama [TaskDb] al abrirla. Ver [SharedMarks].
+     *
+     * **Sólo escribe si hace falta.** Reescribir la fecha en cada apertura haría constar la base
+     * como cambiada sin que nadie hubiera tocado una tarea, y con eso una copia diaria de más
+     * —ver `StoreMaintenance.backup`—.
+     */
+    fun acceptWriters(at: Long) {
+        val marked = sql.count("SELECT count(*) FROM chore WHERE name = ? AND n = 1", SharedMarks.WRITERS) > 0
+        val left = sql.count("SELECT count(*) FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING) > 0
+        if (marked && !left) return
+        sql.transaction {
+            sql.update("DELETE FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING)
+            if (!marked) saveChore(SharedMarks.WRITERS, at, 1)
+        }
+    }
+
+    /** Anuncia que [repo] se va a vaciar o a quitar. Ver [SharedMarks.removing]. */
+    fun announceRemoval(repo: RepoKey, at: Long) = saveChore(SharedMarks.removing(repo), at, 0)
+
+    /** Ya no: se terminó, falló o se canceló. */
+    fun endRemoval(repo: RepoKey) = forgetChore(SharedMarks.removing(repo))
+
     private fun blobRow(row: Sql.Row) = BlobRecord(
         id = AttachmentId(row.getString(0).orEmpty()),
         bytes = row.getLong(1),

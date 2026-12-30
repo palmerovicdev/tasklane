@@ -3,9 +3,12 @@ package com.tasklane.data.sqlite
 import com.tasklane.data.sqlite.StoreFixture.CONFIG
 import com.tasklane.data.sqlite.StoreFixture.REPO
 import com.tasklane.data.sqlite.StoreFixture.task
+import com.tasklane.data.attachment.Chore
 import com.tasklane.domain.command.Mutation
+import com.tasklane.domain.model.RepoKey
 import com.tasklane.domain.model.Task
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -127,5 +130,84 @@ class SharedWritersTest {
         store.put(task("d"))
         assertEquals(far + 1, seqs(ide).last())
         assertSound(ide)
+    }
+
+    // ------------------------------------------------------------ las marcas de `chore`
+
+    /** Sin esta marca el otro programa sólo lee. Ver `TaskStore.acceptWriters`. */
+    @Test
+    fun `al abrir queda dicho que se admite otro escritor`() = withDir { dir ->
+        val before = System.currentTimeMillis()
+        TaskDb.open(dir)!!.use { db ->
+            val mark = TaskStore(db).chore("shared-writers")
+            assertEquals(1L, mark?.n)
+            assertTrue(mark!!.at in before..System.currentTimeMillis())
+        }
+        val opened = TaskDb.openChecked(dir) as TaskDb.Opening.Ready
+        opened.db.use { assertEquals(1L, TaskStore(it).chore("shared-writers")?.n) }
+    }
+
+    /** Lo que quedó a medias al caerse el IDE no puede dejar un repositorio cerrado para siempre. */
+    @Test
+    fun `al abrir se olvidan los repositorios que se estaban quitando`() = withDir { dir ->
+        TaskDb.open(dir)!!.use { db ->
+            TaskStore(db).saveChore("removing:root", 5, 0)
+            TaskStore(db).saveChore("blob.quota:root", 5, 7)
+        }
+        TaskDb.open(dir)!!.use { db ->
+            assertEquals(null, TaskStore(db).chore("removing:root"))
+            assertEquals("y sólo ésas", 7L, TaskStore(db).chore("blob.quota:root")?.n)
+        }
+    }
+
+    /** Reescribirla en cada apertura sería una base cambiada, y una copia diaria, sin motivo. */
+    @Test
+    fun `la marca no se reescribe si ya esta`() = withDir { dir ->
+        TaskDb.open(dir)!!.use { TaskStore(it).saveChore("shared-writers", 5, 1) }
+        TaskDb.open(dir)!!.use { assertEquals(5L, TaskStore(it).chore("shared-writers")?.at) }
+    }
+
+    @Test
+    fun `quitar un repositorio se anuncia y se retira`() = withBoth { ide, other ->
+        val mine = TaskStore(ide)
+        mine.put(task("a"), task("b", repo = RepoKey("web-1234abcd")))
+        mine.announceRemoval(REPO, 42)
+        assertEquals(Chore(42, 0), TaskStore(other).chore("removing:root"))
+        while (mine.forgetBatch(REPO, limit = 1) > 0) assertEquals(0L, TaskStore(other).chore("removing:root")?.n)
+        mine.endRemoval(REPO)
+        assertEquals(null, TaskStore(other).chore("removing:root"))
+        assertEquals("la otra marca sigue", 1L, TaskStore(other).chore("shared-writers")?.n)
+        assertSound(ide)
+    }
+
+    /** La recuperación copia `chore` del fichero dañado; las marcas no pueden estorbarle. */
+    @Test
+    fun `una base recuperada vuelve a admitir otro escritor y no hereda lo que se quitaba`() = withDir { dir ->
+        TaskDb.open(dir)!!.use { db ->
+            TaskStore(db).put(task("a"))
+            TaskStore(db).announceRemoval(REPO, 5)
+        }
+        StoreRecovery.markDamaged(dir, "prueba")
+        val outcome = StoreRecovery.recover(dir, null) {}
+        assertEquals(1, outcome?.salvaged)
+        (TaskDb.openChecked(dir) as TaskDb.Opening.Ready).db.use { db ->
+            assertEquals(1L, TaskStore(db).chore("shared-writers")?.n)
+            assertEquals(null, TaskStore(db).chore("removing:root"))
+            assertSound(db)
+        }
+    }
+
+    /** Una base del futuro no se toca, tampoco para dejar la marca. */
+    @Test
+    fun `una base de una version futura no recibe la marca`() = withDir { dir ->
+        TaskDb.open(dir)!!.use {
+            it.writer.execute("DELETE FROM chore")
+            it.writer.execute("PRAGMA user_version = ${TaskSchema.VERSION + 1}")
+        }
+        TaskDb.open(dir)!!.use { db ->
+            assertTrue(db.readOnly)
+            assertEquals(0, db.reader.count("SELECT count(*) FROM chore"))
+        }
+        assertFalse(StoreRecovery.pending(dir))
     }
 }

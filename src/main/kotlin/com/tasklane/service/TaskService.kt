@@ -1225,12 +1225,28 @@ class TaskService(
      *   entonces no se toca.
      */
     fun beginRemoval(repo: RepoKey): Boolean {
-        if (store?.readOnly != false) return false
-        return readOnly.add(repo)
+        val store = store ?: return false
+        if (store.readOnly || !readOnly.add(repo)) return false
+        // Y a quien tenga la misma base abierta desde otro programa, por lo mismo: antes de
+        // exportar y no antes de borrar. Sin poder decírselo no se empieza.
+        return runCatching { store.announceRemoval(repo, nowMillis()) }
+            .onFailure {
+                readOnly -= repo
+                thisLogger().warn("Tasklane: no se pudo anunciar que se va a quitar $repo", it)
+            }.isSuccess
+    }
+
+    /** Retira lo que anunció [beginRemoval]. Si no se puede, lo hace la apertura siguiente. */
+    private fun endRemoval(repo: RepoKey) {
+        val store = store ?: return
+        if (store.readOnly) return
+        runCatching { store.endRemoval(repo) }
+            .onFailure { thisLogger().warn("Tasklane: no se pudo retirar el anuncio de que se quitaba $repo", it) }
     }
 
     /** Lo devuelve a su estado si la exportación falló o se canceló: no se borró nada. */
     fun cancelRemoval(repo: RepoKey) {
+        endRemoval(repo)
         readOnly -= repo
         synchronized(gate) { _snapshot.value = _snapshot.value.touched() }
     }
@@ -1272,6 +1288,9 @@ class TaskService(
         runCatching { blocking { files?.delete(repo) { onProgress(Removal.FILES, it) } } }.onFailure { e ->
             thisLogger().warn("Tasklane: no se pudo borrar el directorio de $repo", e)
         }
+        // Después del directorio: una tarea nueva con capturas las perdería con él. Si algo de
+        // arriba falla, lo retira [cancelRemoval], que es lo que hace entonces quien llama.
+        endRemoval(repo)
         // Sin datos en disco ni en la base, el catálogo deja de conservar la entrada.
         registry.refresh()
     }
