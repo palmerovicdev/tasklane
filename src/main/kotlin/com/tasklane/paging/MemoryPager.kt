@@ -50,13 +50,18 @@ internal class MemoryPager(
     private val now: Instant,
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val today: LocalDate = LocalDate.now(zone),
+    private val hierarchical: Boolean = false,
+    private val hierarchySource: TaskPager? = null,
+    private val openOnSearch: Set<TaskId> = emptySet(),
 ) : TaskPager {
 
     /** Un bloque de la lista. [key] nulo == este estado no agrupa. */
     private class Section(val key: GroupKey?, val tasks: List<Task>)
 
     private val visible: Map<StateId, List<Task>> by lazy {
-        VisibleTasks.byState(tasks, found, filter, now)
+        val knownIds = if (hierarchical && found.active) tasks.mapTo(HashSet()) { it.id } else emptySet()
+        val roots = if (hierarchical) tasks.filter { it.parentId == null || (found.active && it.parentId !in knownIds) } else tasks
+        VisibleTasks.byState(roots, found, filter, now)
     }
 
     private val sections = ConcurrentHashMap<StateId, List<Section>>()
@@ -65,6 +70,74 @@ internal class MemoryPager(
     private data class At(val index: Int) : Cursor
 
     override fun counts(): Map<StateId, Int> = visible.mapValues { it.value.size }
+
+    private val childrenByParent: Map<TaskId, List<Task>> by lazy {
+        tasks.filter { it.parentId != null }.groupBy { it.parentId!! }
+    }
+
+    override fun childProgress(ids: Collection<TaskId>): Map<TaskId, ChildProgress> =
+        hierarchySource?.childProgress(ids) ?: ids.mapNotNull { id ->
+            val children = childrenByParent[id].orEmpty()
+            if (children.isEmpty()) null else id to ChildProgress(children.count { terminal(it) }, children.size)
+        }.toMap()
+
+    override fun children(parent: TaskId, limit: Int, preferred: TaskId?): TaskPage {
+        val all = childrenByParent[parent].orEmpty().sortedWith(
+            compareByDescending<Task> { it.bookmarked }
+                .thenByDescending { config.priorityOrDefault(it.priorityId).order }
+                .thenByDescending { it.updatedAt }
+                .thenByDescending { it.id.value },
+        )
+        val bounded = limit.coerceAtLeast(0)
+        val page = hierarchySource?.children(parent, bounded, preferred)
+            ?: TaskPage(all.take(bounded), after = (all.size - bounded).coerceAtLeast(0))
+        if (!found.active && preferred == null) return page
+        val preferredTasks = all.filter { it.id == preferred || (found.active && found.accepts(it.id)) }
+        val shown = (preferredTasks + page.items).distinctBy { it.id }.take(bounded)
+        return TaskPage(shown, after = (page.items.size + page.after - shown.size).coerceAtLeast(0))
+    }
+
+    override fun childPage(parent: TaskId, limit: Int, after: Cursor?): ChildPage {
+        hierarchySource?.let { return it.childPage(parent, limit, after) }
+        if (limit <= 0) return ChildPage(emptyList())
+        val all = childrenByParent[parent].orEmpty().sortedWith(
+            compareByDescending<Task> { it.bookmarked }
+                .thenByDescending { config.priorityOrDefault(it.priorityId).order }
+                .thenByDescending { it.updatedAt }
+                .thenByDescending { it.id.value },
+        )
+        val start = ((after as? At)?.index ?: 0).coerceIn(0, all.size)
+        val end = (start.toLong() + limit).coerceAtMost(all.size.toLong()).toInt()
+        return ChildPage(all.subList(start, end), if (end < all.size) At(end) else null)
+    }
+
+    override fun <T> snapshot(block: (TaskPager) -> T): T {
+        val source = hierarchySource ?: return block(this)
+        return source.snapshot { frozen ->
+            block(MemoryPager(tasks, config, found, filter, now, zone, today, hierarchical, frozen, openOnSearch))
+        }
+    }
+
+    override fun path(id: TaskId): List<TaskId> {
+        hierarchySource?.let { return it.path(id) }
+        val byId = tasks.associateBy { it.id }
+        val seen = HashSet<TaskId>()
+        val path = ArrayList<TaskId>()
+        var current: TaskId? = id
+        while (current != null && seen.add(current)) {
+            val task = byId[current] ?: break
+            path += task.id
+            current = task.parentId
+        }
+        return path.asReversed()
+    }
+
+    override fun suggestedExpansion(): Set<TaskId> = openOnSearch
+
+    override fun containsParents(query: PageQuery): Boolean =
+        parentsWithChildren(sectionOf(query).map { it.id }).isNotEmpty()
+
+    override fun terminal(task: Task): Boolean = config.stateOrDefault(task.stateId).terminal
 
     override fun outline(stateId: StateId): List<GroupOutline> =
         sections(stateId).mapNotNull { section ->

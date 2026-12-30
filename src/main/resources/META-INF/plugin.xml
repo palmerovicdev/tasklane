@@ -91,6 +91,37 @@
                 UI thread. With 100,000 tasks a project opens its list in about 9&nbsp;ms.</li>
         </ul>
 
+        <h3>Subtasks</h3>
+        <ul>
+            <li><b>Break a task into smaller ones</b>, as deep as you need: <i>Add Subtask</i> or
+                <code>&#8984;&#8679;N</code> / <code>Ctrl+Shift+N</code> in the list. Each one keeps
+                its own state, priority, due date, tags and code anchors.</li>
+            <li><b>Progress on the parent card</b>: click its counter, <code>1/3</code>, to show or
+                hide the subtasks, tied to it by guide lines.</li>
+            <li><b>Reorganise what you already have</b>: <i>Make Subtask Of&hellip;</i> moves the
+                selected tasks inside another one, and <i>Make Top-Level Task</i> takes them
+                out.</li>
+            <li><b>It asks instead of refusing</b>: completing a parent offers to complete its open
+                subtasks, and deleting one lets you keep them or delete them too, all in a single
+                Undo.</li>
+        </ul>
+
+        <h3>Notes</h3>
+        <ul>
+            <li><b>Notes for what is not work to do</b>: why something is the way it is, a gotcha,
+                how to get somewhere in the code. A note has the Markdown body, tags, code
+                anchors, screenshots, checklists, bookmark, manual order, search and Undo of a
+                task, but <b>no state, priority or due date</b>: no checkbox, nothing to
+                complete.</li>
+            <li><b>Their own view</b>: the <i>Notes</i> button at the right of the toolbar switches
+                between tasks and notes, and the window remembers which one you had open. Group notes by date
+                or tag, or keep them in the order you drag them into.</li>
+            <li><b>Create them</b> from their list, or with <i>Quick Add Note</i> from anywhere:
+                <code>&#8963;&#8997;&#8984;R</code> (<code>Ctrl+Alt+Win+R</code> elsewhere), a
+                shortcut of its own, while <code>&#8984;&#8997;R</code> keeps creating tasks. Search Everywhere finds notes too, and a note's code anchor is marked in
+                grey in the editor gutter.</li>
+        </ul>
+
         <h3>The board</h3>
         <ul>
             <li><b>Every state side by side</b>, in an editor tab: <i>Open Board</i> in the tool
@@ -153,7 +184,7 @@
         <ul>
             <li><b>A context menu</b> with <i>New Task</i>, <i>Edit</i>, <i>Toggle
                 Completed</i>, <i>Bookmark</i>, <i>Move To &#9656;</i>, <i>Priority &#9656;</i>,
-                <i>Due &#9656;</i>, <i>Tags &#9656;</i>, <i>Hand Off to Agent</i>, <i>Export</i>
+                <i>Due &#9656;</i>, <i>Tags &#9656;</i>, <i>Subtasks &#9656;</i>, <i>Hand Off to Agent</i>, <i>Export</i>
                 and <i>Delete</i> &mdash; the same one as the row's <i>&vellip;</i> menu.</li>
             <li><b>Move tasks between states</b> with <i>Move To &#9656;</i> or the state button
                 that appears on a card under the mouse, or one tab at a time
@@ -217,7 +248,8 @@
                 <code>#api</code>. <b>The field suggests the repository's tags</b> as you type,
                 or as soon as you click it, with how many tasks each has, so <code>#api</code>
                 and <code>#apis</code> do not grow side by side. Or tag as you write: type
-                <code>#api</code> and a space in the task text and it becomes a tag.</li>
+                <code>#</code> in the task text to suggest existing tags and choose one without
+                leaving the editor; <code>#api</code> followed by a space still becomes a tag.</li>
             <li><b>Code anchors as chips</b>, each one removable: captured from the editor, or
                 typed as <code>path:line</code> with the path completed as you type. A GitHub
                 <code>#L42</code> link or a stack trace's <code>(42)</code> works too.</li>
@@ -238,6 +270,9 @@
                 leaves pending instead of writing <code>// TODO</code> &mdash; with screenshots or
                 diagrams attached &mdash;, tick checklist items as it goes and complete the task
                 when it is done.</li>
+            <li><b>Notes too</b>: <code>tasklane_list_notes</code> and
+                <code>tasklane_create_note</code> let an agent read and leave notes about the code
+                &mdash; a decision, a gotcha &mdash; separate from the work it leaves pending.</li>
             <li><b>No delete tool</b>, on purpose: deleting stays with you and its Undo. Nothing
                 is loaded unless the MCP Server plugin is enabled, and Tasklane opens no port of
                 its own.</li>
@@ -321,9 +356,9 @@
                 state in capitals (<code>TODO</code>, <code>DOING</code>) and showing the task's
                 <b>screenshots</b> in its tooltip. Or no mark at all.</li>
             <li><b>TODO comments become tasks.</b> <code>Alt+Enter</code> on a <code>TODO</code>
-                offers <i>Move TODO to Tasklane</i>: the task is anchored to that line and tagged
-                with the keyword, and the comment leaves the code &mdash; <code>&#8984;Z</code> in
-                the editor puts it back. <i>Import TODO Comments&hellip;</i> turns every TODO in
+                offers <i>Create Tasklane task from TODO</i>: the task is anchored to that line
+                and tagged with the keyword, while the comment stays in the code.
+                <i>Import TODO Comments&hellip;</i> turns every TODO in
                 the project into a task in one go, without touching the code, and never imports
                 one twice. Both use the IDE's own TODO patterns.</li>
             <li><b>Only open tasks are marked</b>, and a mark goes the moment its task is done.
@@ -634,6 +669,17 @@
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
 
+        <!-- Notas (3.0.0): el Quick Add de las notas, con atajo propio y libre en todos los
+             keymaps del IDE. Cmd+Alt+R sigue siendo siempre de tareas. -->
+        <action id="Tasklane.QuickAddNote"
+                class="com.tasklane.ui.quickadd.QuickAddNoteAction"
+                icon="/icons/notes.svg">
+            <keyboard-shortcut keymap="$default" first-keystroke="control alt meta R"/>
+            <keyboard-shortcut keymap="Mac OS X 10.5+" first-keystroke="control alt meta R" replace-all="true"/>
+            <keyboard-shortcut keymap="Mac OS X" first-keystroke="control alt meta R" replace-all="true"/>
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
+
         <!-- Crear apuntando al codigo. Vive en el menu contextual del editor, y desde la
              P34 con ⌘⌥⇧R / Ctrl+Alt+Shift+R: pegado a ⌘⌥R porque es la misma accion con el
              sitio puesto (docs/plan-atajos.md). En los keymaps de macOS la tecla es tambien
@@ -665,6 +711,12 @@
                 icon="/icons/board.svg">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
         </action>
+
+        <!-- Notas (3.0.0): el boton Notes de la derecha de la barra de cada lista, que cambia
+             entre tareas y notas. Declarada para que se le pueda poner atajo; sin atajo de fabrica. -->
+        <action id="Tasklane.ToggleNotes"
+                class="com.tasklane.ui.actions.ToggleNotesAction"
+                icon="/icons/notes.svg"/>
 
         <!-- Acotadas a la tool window. Sin atajo por defecto a proposito: Enter,
              Delete y ⌘K solo tienen sentido dentro de la pestana, y se instalan alli
@@ -718,34 +770,42 @@
         <group id="Tasklane.Due" popup="true"
                class="com.tasklane.ui.actions.DueActionGroup"
                icon="/icons/calendar.svg">
-            <action id="Tasklane.DueToday" class="com.tasklane.ui.actions.DueTodayAction">
+            <action id="Tasklane.DueToday" class="com.tasklane.ui.actions.DueTodayAction"
+                icon="/icons/due_today.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueTomorrow" class="com.tasklane.ui.actions.DueTomorrowAction">
+            <action id="Tasklane.DueTomorrow" class="com.tasklane.ui.actions.DueTomorrowAction"
+                icon="/icons/due_tomorrow.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueEndOfWeek" class="com.tasklane.ui.actions.DueEndOfWeekAction">
+            <action id="Tasklane.DueEndOfWeek" class="com.tasklane.ui.actions.DueEndOfWeekAction"
+                icon="/icons/due_week.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueNextWeek" class="com.tasklane.ui.actions.DueNextWeekAction">
+            <action id="Tasklane.DueNextWeek" class="com.tasklane.ui.actions.DueNextWeekAction"
+                icon="/icons/due_next_week.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
             <separator/>
-            <action id="Tasklane.DuePick" class="com.tasklane.ui.actions.PickDueAction">
+            <action id="Tasklane.DuePick" class="com.tasklane.ui.actions.PickDueAction"
+                icon="/icons/calendar.svg">
                 <override-text place="ToolwindowPopup"/>
             </action>
-            <action id="Tasklane.DueClear" class="com.tasklane.ui.actions.ClearDueAction">
+            <action id="Tasklane.DueClear" class="com.tasklane.ui.actions.ClearDueAction"
+                icon="AllIcons.Actions.Close">
                 <override-text place="ToolwindowPopup"/>
             </action>
         </group>
         <group id="Tasklane.Tags" popup="true"
                class="com.tasklane.ui.actions.TagsActionGroup"
                icon="AllIcons.General.Hashtag">
-            <action id="Tasklane.AddTags" class="com.tasklane.ui.actions.AddTagsAction">
+            <action id="Tasklane.AddTags" class="com.tasklane.ui.actions.AddTagsAction"
+                icon="AllIcons.General.Add">
                 <override-text place="ToolwindowPopup"/>
             </action>
             <group id="Tasklane.RemoveTag" popup="true"
-                   class="com.tasklane.ui.actions.RemoveTagActionGroup"/>
+                   class="com.tasklane.ui.actions.RemoveTagActionGroup"
+                icon="AllIcons.General.Remove"/>
         </group>
         <action id="Tasklane.MoveToNextState"
                 class="com.tasklane.ui.actions.MoveToNextStateAction"/>
@@ -824,28 +884,37 @@
         <!-- Exportacion. El grupo es popup: en la barra sale como un boton con
              desplegable, y en el menu contextual como un submenu. -->
         <action id="Tasklane.ExportState"
-                class="com.tasklane.ui.actions.ExportStateAction"/>
+                class="com.tasklane.ui.actions.ExportStateAction"
+                icon="com.tasklane.ui.common.TasklaneIcons.State"/>
         <action id="Tasklane.ExportGroup"
-                class="com.tasklane.ui.actions.ExportGroupAction"/>
+                class="com.tasklane.ui.actions.ExportGroupAction"
+                icon="/icons/group_by.svg"/>
         <action id="Tasklane.ExportSelection"
-                class="com.tasklane.ui.actions.ExportSelectionAction"/>
+                class="com.tasklane.ui.actions.ExportSelectionAction"
+                icon="AllIcons.Actions.Selectall"/>
         <action id="Tasklane.ExportMarkdown"
                 class="com.tasklane.ui.actions.ExportMarkdownAction"/>
         <action id="Tasklane.ExportXml"
-                class="com.tasklane.ui.actions.ExportXmlAction"/>
+                class="com.tasklane.ui.actions.ExportXmlAction"
+                icon="AllIcons.FileTypes.Xml"/>
         <action id="Tasklane.ExportAndRemoveRepo"
                 class="com.tasklane.ui.actions.ExportAndRemoveRepoAction"
                 icon="AllIcons.Actions.GC"/>
 
         <!-- Guardar a un fichero (2.28.0): los mismos alcances que copiar; el formato lo decide
              la extension. Y el archivo .zip —tareas e imagenes— con su Import. -->
-        <action id="Tasklane.SaveState" class="com.tasklane.ui.actions.SaveStateAction"/>
-        <action id="Tasklane.SaveGroup" class="com.tasklane.ui.actions.SaveGroupAction"/>
-        <action id="Tasklane.SaveSelection" class="com.tasklane.ui.actions.SaveSelectionAction"/>
-        <action id="Tasklane.SaveRepoFile" class="com.tasklane.ui.actions.SaveRepoFileAction"/>
+        <action id="Tasklane.SaveState" class="com.tasklane.ui.actions.SaveStateAction"
+                icon="com.tasklane.ui.common.TasklaneIcons.State"/>
+        <action id="Tasklane.SaveGroup" class="com.tasklane.ui.actions.SaveGroupAction"
+                icon="/icons/group_by.svg"/>
+        <action id="Tasklane.SaveSelection" class="com.tasklane.ui.actions.SaveSelectionAction"
+                icon="AllIcons.Actions.Selectall"/>
+        <action id="Tasklane.SaveRepoFile" class="com.tasklane.ui.actions.SaveRepoFileAction"
+                icon="AllIcons.Nodes.Folder"/>
         <action id="Tasklane.ExportArchive" class="com.tasklane.ui.actions.ExportArchiveAction"
                 icon="AllIcons.Actions.MenuSaveall"/>
-        <action id="Tasklane.RepairDatabase" class="com.tasklane.ui.actions.RepairDatabaseAction"/>
+        <action id="Tasklane.RepairDatabase" class="com.tasklane.ui.actions.RepairDatabaseAction"
+                icon="AllIcons.General.ExternalTools"/>
         <action id="Tasklane.ImportArchive" class="com.tasklane.ui.actions.ImportArchiveAction"
                 icon="AllIcons.ToolbarDecorator.Import"/>
 
@@ -951,15 +1020,63 @@
             <reference ref="Tasklane.Grouping"/>
         </group>
 
+        <!-- La lista de notas (3.0.0): lo de la de tareas que tiene sentido sin estado. Ni
+             completar, ni estado, ni prioridad, ni vencimiento, ni encargar a un agente. -->
+        <group id="Tasklane.NotesToolbar">
+            <reference ref="Tasklane.NewTask"/>
+            <reference ref="Tasklane.EditTask"/>
+            <reference ref="Tasklane.DeleteTask"/>
+            <separator/>
+            <reference ref="Tasklane.Grouping"/>
+            <reference ref="Tasklane.SearchAllRepos"/>
+            <separator/>
+            <reference ref="Tasklane.Settings"/>
+        </group>
+
+        <group id="Tasklane.NotesContextMenu" popup="true">
+            <reference ref="Tasklane.NewTask"/>
+            <reference ref="Tasklane.EditTask"/>
+            <separator/>
+            <reference ref="Tasklane.ToggleBookmark"/>
+            <reference ref="Tasklane.Tags"/>
+            <separator/>
+            <reference ref="Tasklane.MoveUp"/>
+            <reference ref="Tasklane.MoveDown"/>
+            <separator/>
+            <reference ref="Tasklane.DeleteTask"/>
+        </group>
+
+        <action id="Tasklane.AddSubtask" class="com.tasklane.ui.actions.AddSubtaskAction"
+                icon="/icons/subtask_add.svg"/>
+        <action id="Tasklane.NestTask" class="com.tasklane.ui.actions.NestTaskAction"
+                icon="/icons/subtask_into.svg"/>
+        <action id="Tasklane.DetachSubtask" class="com.tasklane.ui.actions.DetachSubtaskAction"
+                icon="/icons/subtask_out.svg"/>
+
+        <!-- Todo lo de la jerarquia junto, y en un submenu: son tres entradas que casi nunca se
+             usan seguidas, y sueltas alargaban el menu. -->
+        <group id="Tasklane.Subtasks" popup="true" icon="/icons/subtasks.svg">
+            <reference ref="Tasklane.AddSubtask"/>
+            <separator/>
+            <reference ref="Tasklane.NestTask"/>
+            <reference ref="Tasklane.DetachSubtask"/>
+        </group>
+
+        <!-- Un bloque por pregunta: crear o abrir, marcar, que lleva la tarea, donde va,
+             encargarla, los datos y borrar. -->
         <group id="Tasklane.ContextMenu" popup="true">
             <reference ref="Tasklane.NewTask"/>
             <reference ref="Tasklane.EditTask"/>
+            <separator/>
             <reference ref="Tasklane.ToggleComplete"/>
             <reference ref="Tasklane.ToggleBookmark"/>
+            <separator/>
             <reference ref="Tasklane.MoveToState"/>
             <reference ref="Tasklane.SetPriority"/>
             <reference ref="Tasklane.Due"/>
             <reference ref="Tasklane.Tags"/>
+            <separator/>
+            <reference ref="Tasklane.Subtasks"/>
             <reference ref="Tasklane.MoveUp"/>
             <reference ref="Tasklane.MoveDown"/>
             <separator/>

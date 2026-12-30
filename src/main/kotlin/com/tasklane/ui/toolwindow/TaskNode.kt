@@ -4,6 +4,7 @@ import com.intellij.ui.CheckedTreeNode
 import com.tasklane.domain.model.GroupKey
 import com.tasklane.domain.model.Task
 import com.tasklane.paging.Cursor
+import com.tasklane.paging.ChildProgress
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreeNode
@@ -20,18 +21,23 @@ import javax.swing.tree.TreeNode
  * una fila cuesta ~0,064 ms de EDT, así que lo caro no es crear nodos, es volver a
  * medirlos.
  *
- * `allowsChildren = false` porque el modelo va con `asksAllowsChildren`: es lo que
- * permite que un [GroupNode] vacío se pueda desplegar —y cargar entonces su primera
- * página— sin que el árbol lo tome por una hoja.
+ * Los hijos se cargan al desplegar; [hasChildren] se obtiene del contador y no exige
+ * mantener cargada una lista que puede ser grande.
  */
-internal class TaskNode(task: Task, done: Boolean) : CheckedTreeNode(task) {
+internal class TaskNode(task: Task, done: Boolean, progress: ChildProgress? = null) : CheckedTreeNode(task) {
 
     var task: Task = task
         private set
+    var childProgress: ChildProgress? = progress
+        private set
+    val hasChildren: Boolean get() = (childProgress?.total ?: 0) > 0
+
+    /** Whether it hangs from another card, as opposed to a group or the list itself. */
+    val isSubtask: Boolean get() = parent is TaskNode
 
     init {
         isChecked = done
-        allowsChildren = false
+        allowsChildren = true
     }
 
     /**
@@ -58,8 +64,9 @@ internal class TaskNode(task: Task, done: Boolean) : CheckedTreeNode(task) {
      * es la que ya tiene forzados sus siete `lazy`, así que el renderer no vuelve a
      * calcular el título ni los bloques del detalle de una fila que no ha cambiado.
      */
-    fun update(task: Task, done: Boolean): Boolean {
-        if (isChecked == done && this.task == task) return false
+    fun update(task: Task, done: Boolean, progress: ChildProgress? = null): Boolean {
+        if (isChecked == done && this.task == task && this.childProgress == progress) return false
+        this.childProgress = progress
         this.task = task
         userObject = task
         isChecked = done
@@ -157,5 +164,9 @@ internal class MoreNode(
  * explicar por qué la otra vía no compila.
  */
 internal class TaskTreeModel(root: TreeNode) : DefaultTreeModel(root) {
-    override fun isLeaf(node: Any?): Boolean = node !is GroupNode && super.isLeaf(node)
+    override fun isLeaf(node: Any?): Boolean = when (node) {
+        is GroupNode -> false
+        is TaskNode -> !node.hasChildren
+        else -> super.isLeaf(node)
+    }
 }

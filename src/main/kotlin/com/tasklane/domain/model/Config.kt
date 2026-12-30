@@ -87,11 +87,23 @@ data class TasklaneConfig(
      * escribe ni una línea más en `tasklane.xml`.
      */
     val tagColors: Map<String, TagColor> = emptyMap(),
+    /** Cómo se parten las notas (3.0.0). Por prioridad no: una nota no la tiene. */
+    val noteGrouping: Grouping = Grouping.NONE,
+    /** Si las notas van a mano (3.0.0). De fábrica sí: una nota se coloca, no se fecha. */
+    val noteManualOrder: Boolean = true,
 ) {
+    /** El estado de las notas con lo que el usuario eligió para ellas. Ver [state]. */
+    private val noteState = NOTE_STATE.copy(grouping = noteGrouping, manualOrder = noteManualOrder)
+
     val defaultState: TaskState get() = states.firstOrNull { it.isDefault } ?: states.first()
     val defaultPriority: TaskPriority get() = priorities.firstOrNull { it.isDefault } ?: priorities.first()
 
-    fun state(id: StateId): TaskState? = states.firstOrNull { it.id == id }
+    /**
+     * El estado de [id], o `null` si no existe. [NOTE] existe siempre aunque no esté en
+     * [states]: es lo que hace que renormalizar no aparque las notas y que lo que una
+     * versión anterior aparcó vuelva solo a ser nota (3.0.0).
+     */
+    fun state(id: StateId): TaskState? = if (id == NOTE) noteState else states.firstOrNull { it.id == id }
     fun priority(id: PriorityId): TaskPriority? = priorities.firstOrNull { it.id == id }
 
     /** El color de [tag], si tiene. Lo pregunta cada ficha de cada tarjeta que se pinta. */
@@ -130,6 +142,7 @@ data class TasklaneConfig(
             tagColors = tagColors.entries
                 .associate { (tag, color) -> TagColor.key(tag) to TagColor(color.light and RGB, color.dark and RGB) }
                 .filterKeys(String::isNotEmpty),
+            noteGrouping = if (noteGrouping == Grouping.BY_PRIORITY) Grouping.NONE else noteGrouping,
         )
     }
 
@@ -161,6 +174,19 @@ data class TasklaneConfig(
         val TODO = StateId("s-todo")
         val DOING = StateId("s-doing")
         val DONE = StateId("s-done")
+
+        /**
+         * El estado reservado de las notas (3.0.0): una nota es una fila de `task` en este
+         * estado. **No es de la configuración** —no sale como pestaña, ni en los ajustes, ni
+         * se puede borrar— y por eso no está en [states]. Guardarlas como tareas y no en una
+         * tabla propia es lo que hace que recuperar, exportar, quitar un repositorio y el
+         * recolector de imágenes las cubran también en versiones anteriores, que no saben
+         * qué es una nota.
+         */
+        val NOTE = StateId("n-note")
+
+        /** Lo que [state] devuelve para [NOTE]: no terminal, por fecha de edición y a mano. */
+        val NOTE_STATE = TaskState(NOTE, "Notes", Int.MAX_VALUE, Grouping.NONE, DateAnchor.UPDATED, manualOrder = true)
 
         val LOW = PriorityId("p-low")
         val NORMAL = PriorityId("p-normal")

@@ -19,7 +19,6 @@ import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * El almacén: la única pieza que escribe en `tasklane.db`.
@@ -52,7 +51,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * El rowid no se deja a SQLite porque la migración necesita poder escribir la fila de
  * la tarea y la del índice de texto **en la misma tanda**, y una inserción por lotes no
- * devuelve rowids. Ver la nota 3 de [TaskSchema].
+ * devuelve rowids. Ver la nota 3 de [TaskSchema]. Se calcula **dentro de cada transacción** y
+ * no al abrir: ver [takeSeq].
  *
  * **Bloqueante y fuera del EDT** salvo los comandos sueltos del usuario, que son una
  * transacción de un puñado de sentencias indexadas.
@@ -61,8 +61,27 @@ internal class TaskStore(private val db: TaskDb) {
 
     private val sql = db.writer
 
-    /** El siguiente `seq` libre. Ver el KDoc de la clase. */
-    private val nextSeq = AtomicLong(sql.count("SELECT coalesce(max(seq), 0) FROM task").toLong() + 1)
+    /** El siguiente `seq` libre, y en qué transacción se calculó. Ver [takeSeq]. */
+    private var nextSeq = 0L
+    private var seqTransaction = 0L
+
+    /**
+     * El `seq` de una fila nueva.
+     *
+     * Se pregunta por el más alto **una vez por transacción** y a partir de ahí se cuenta.
+     * Una vez basta porque la transacción reserva la base al empezar —ver [Sql.transaction]—, y
+     * es un salto al final del árbol, así que una tanda de miles de filas no lo nota. Preguntarlo
+     * al abrir, que es lo que se hacía, repartía los mismos números que otro programa con la
+     * base abierta, y el segundo en guardar fallaba.
+     */
+    private fun takeSeq(): Long {
+        check(sql.inTransaction) { "Un `seq` sólo vale en la transacción que lo escribe." }
+        if (seqTransaction != sql.transactions) {
+            nextSeq = (sql.first("SELECT coalesce(max(seq), 0) FROM task") { it.getLong(0) } ?: 0L) + 1
+            seqTransaction = sql.transactions
+        }
+        return nextSeq++
+    }
 
     val readOnly: Boolean get() = db.readOnly
 
@@ -86,6 +105,73 @@ internal class TaskStore(private val db: TaskDb) {
             )
         }
         return hydrate(out)
+    }
+
+    /**
+     * [ids], con lo que decide si caben donde están: sus principales y sus secundarias abiertas.
+     * Es lo que necesita ver un deshacer, que devuelve tareas a un sitio que otro programa pudo
+     * cambiar entretanto. Ver `TaskReducer.settle`.
+     */
+    fun around(ids: Collection<TaskId>): List<Task> {
+        val mine = tasks(ids)
+        val open = ids.distinct().chunked(Sql.MAX_VARIABLES).flatMap { chunk ->
+            sql.rows(
+                "SELECT id FROM task WHERE state_terminal = 0 AND parent_id IN (${Sql.placeholders(chunk.size)})",
+                *chunk.map { it.value as Any }.toTypedArray(),
+            ) { TaskId(it.getString(0).orEmpty()) }
+        }
+        val known = mine.mapTo(HashSet()) { it.id }
+        return mine + tasks((mine.mapNotNull { it.parentId } + open).distinct().filter { it !in known })
+    }
+
+    /** Direct children, bounded for undo capture. Read from the active write transaction. */
+    fun childrenOf(parents: Collection<TaskId>, limit: Int): List<Task> {
+        if (parents.isEmpty() || limit <= 0) return emptyList()
+        val out = ArrayList<Task>()
+        for (chunk in parents.distinct().chunked(Sql.MAX_VARIABLES - 1)) {
+            val remaining = limit - out.size
+            if (remaining <= 0) break
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            out += sql.rows(
+                "SELECT ${TaskRows.COLUMNS} FROM task WHERE parent_id IN (${Sql.placeholders(chunk.size)}) LIMIT ?",
+                *params, remaining,
+                read = TaskRows::read,
+            )
+        }
+        return hydrate(out)
+    }
+
+    /**
+     * Everything below [parents], without them. With [openOnly], only what still has to be done:
+     * a closed task cannot have open children, so the walk stops there.
+     */
+    fun descendants(parents: Collection<TaskId>, openOnly: Boolean): List<Task> {
+        val open = if (openOnly) "AND state_terminal = 0" else ""
+        return walk(parents) { holes ->
+            "SELECT id FROM task WHERE parent_id IN ($holes) $open " +
+                "UNION SELECT child.id FROM task child JOIN found ON child.parent_id = found.id " +
+                if (openOnly) "WHERE child.state_terminal = 0" else ""
+        }
+    }
+
+    /** The closed tasks among [ids] and their ancestors: what has to reopen before a child can be open. */
+    fun closedLineage(ids: Collection<TaskId>): List<Task> = walk(ids, where = "AND state_terminal = 1") { holes ->
+        "SELECT id FROM task WHERE id IN ($holes) UNION SELECT child.parent_id FROM task child " +
+            "JOIN found ON child.id = found.id WHERE child.parent_id <> ''"
+    }
+
+    private fun walk(ids: Collection<TaskId>, where: String = "", recursion: (holes: String) -> String): List<Task> {
+        val out = LinkedHashMap<TaskId, Task>()
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            sql.rows(
+                "WITH RECURSIVE found(id) AS (${recursion(Sql.placeholders(chunk.size))}) " +
+                    "SELECT ${TaskRows.COLUMNS} FROM task WHERE id IN (SELECT id FROM found) $where",
+                *params,
+                read = TaskRows::read,
+            ).forEach { out[it.id] = it }
+        }
+        return hydrate(out.values.toList())
     }
 
     /**
@@ -192,6 +278,7 @@ internal class TaskStore(private val db: TaskDb) {
                     is Mutation.Reprioritize -> rows += reprioritize(config, mutation, deltas)
                     is Mutation.Backfill -> rows += backfill(config, mutation.states)
                     is Mutation.Forget -> rows += forget(mutation.repo, deltas)
+                    is Mutation.Unpark -> rows += unpark(config, deltas)
                     is Mutation.Place -> rows += place(mutation)
                     is Mutation.SeedOrder -> rows += seedOrder(mutation.state)
                     is Mutation.Renormalize -> {
@@ -201,10 +288,115 @@ internal class TaskStore(private val db: TaskDb) {
                     }
                 }
             }
+            val changed = mutations.asSequence().filterIsInstance<Mutation.Upsert>()
+                .flatMap { it.tasks.asSequence() }.map { it.id }.toList()
+            val hierarchy = HierarchyGuard(sql)
+            hierarchy.validate(changed)
+            if (mutations.any { it is Mutation.Reassign || it is Mutation.Renormalize || it is Mutation.Unpark }) {
+                hierarchy.validateStates()
+            }
             deltas.flush(sql)
             Applied(rows, parked)
         }
     }
+
+    /** Import only: the caller must own a transaction and validate before committing it. */
+    internal fun applyImportUnchecked(config: TasklaneConfig, tasks: List<Task>) {
+        check(sql.inTransaction && !db.readOnly) { "Import writes require an active writable transaction." }
+        if (tasks.isEmpty()) return
+        val deltas = Deltas()
+        upsertAll(tasks, config, deltas)
+        deltas.flush(sql)
+    }
+
+    /** Preserve imported rows as roots when their parent is missing, a note, or in another repository. */
+    internal fun detachMissingParents(ids: List<TaskId>): Int {
+        check(sql.inTransaction && !db.readOnly) { "Import repair requires an active writable transaction." }
+        var detached = 0
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES - 2)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            val holes = Sql.placeholders(chunk.size)
+            val before = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            sql.update(
+                "UPDATE task SET parent_id = '' WHERE id IN ($holes) " +
+                    "AND parent_id <> '' AND (state = ? OR NOT EXISTS " +
+                    "(SELECT 1 FROM task parent WHERE parent.id = task.parent_id " +
+                    "AND parent.repo = task.repo AND parent.state <> ?))",
+                *params, TasklaneConfig.NOTE.value, TasklaneConfig.NOTE.value,
+            )
+            val after = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            detached += before - after
+        }
+        return detached
+    }
+
+    /** Repair imported relationships without deleting tasks or changing their state. */
+    internal fun repairImportedHierarchy(ids: List<TaskId>): Int {
+        check(sql.inTransaction && !db.readOnly) { "Import repair requires an active writable transaction." }
+        var repaired = 0
+        for (chunk in ids.distinct().chunked(Sql.MAX_VARIABLES)) {
+            val params = chunk.map { it.value as Any }.toTypedArray()
+            val holes = Sql.placeholders(chunk.size)
+            val before = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            detachMissingParents(chunk)
+            sql.update(
+                "UPDATE task SET parent_id = '' WHERE id IN ($holes) AND parent_id <> '' AND state_terminal = 0 " +
+                    "AND EXISTS (SELECT 1 FROM task parent WHERE parent.id = task.parent_id AND parent.state_terminal = 1)",
+                *params,
+            )
+            val linked = sql.rows("SELECT id, parent_id FROM task WHERE id IN ($holes) AND parent_id <> '' ORDER BY id", *params) {
+                it.getString(0).orEmpty() to it.getString(1).orEmpty()
+            }
+            for ((id, parent) in linked) {
+                val cycle = sql.count(
+                    """WITH RECURSIVE ancestors(id, parent_id) AS (
+                        SELECT id, parent_id FROM task WHERE id = ?
+                        UNION
+                        SELECT p.id, p.parent_id FROM task p JOIN ancestors a ON p.id = a.parent_id
+                        WHERE a.parent_id <> ''
+                    ) SELECT count(*) FROM ancestors WHERE id = ?""".trimIndent(),
+                    parent, id,
+                )
+                if (cycle != 0) sql.update("UPDATE task SET parent_id = '' WHERE id = ?", id)
+            }
+            val after = sql.count("SELECT count(*) FROM task WHERE id IN ($holes) AND parent_id <> ''", *params)
+            repaired += before - after
+        }
+        return repaired
+    }
+
+    internal fun validateHierarchy(ids: List<TaskId>) {
+        check(sql.inTransaction && !db.readOnly) { "Import validation requires an active writable transaction." }
+        HierarchyGuard(sql).validate(ids)
+    }
+
+    /** Simulate state settings in a transaction that is always rolled back. */
+    internal fun hierarchyConfigurationProblem(
+        before: TasklaneConfig,
+        after: TasklaneConfig,
+        reassign: Map<StateId, StateId>,
+        at: Instant,
+    ): String? {
+        val oldStates = before.states.associate { it.id to it.terminal }
+        val newStates = after.states.associate { it.id to it.terminal }
+        if (reassign.isEmpty() && oldStates == newStates && before.defaultState.id == after.defaultState.id) return null
+        if (sql.first("SELECT 1 FROM child_progress WHERE n > 0 LIMIT 1") { true } == null) return null
+        return try {
+            write {
+                for ((from, to) in reassign) {
+                    if (from != to) apply(before, listOf(Mutation.Reassign(from, to, at)))
+                }
+                apply(after.normalized(), listOf(Mutation.Renormalize(before)))
+                throw ConfigurationProbeRollback()
+            }
+        } catch (_: ConfigurationProbeRollback) {
+            null
+        } catch (e: HierarchyViolation) {
+            e.message
+        }
+    }
+
+    private class ConfigurationProbeRollback : RuntimeException(null, null, false, false)
 
     // ----------------------------------------------------------------- fila a fila
 
@@ -250,7 +442,7 @@ internal class TaskStore(private val db: TaskDb) {
                 val old = olds[task.id.value]
                 val tags = TaskRows.tagsText(task)
                 val files = TaskRows.filesText(task)
-                seqs[i] = old?.seq ?: nextSeq.getAndIncrement()
+                seqs[i] = old?.seq ?: takeSeq()
                 if (old != null) deltas.remove(old)
                 val sameText = old != null && old.title == task.title && old.body == task.body &&
                     old.tags == tags && old.files == files
@@ -327,6 +519,8 @@ internal class TaskStore(private val db: TaskDb) {
         for (id in ids) {
             onRow()
             val old = previous(id) ?: continue
+            // Preserve direct children as roots; descendants remain attached to them.
+            sql.update("UPDATE task SET parent_id = '' WHERE parent_id = ?", id.value)
             ftsDelete(old)
             deltas.remove(old)
             // `ON DELETE CASCADE` se lleva tag, anchor y blob_ref; el índice de texto
@@ -875,7 +1069,11 @@ internal class TaskStore(private val db: TaskDb) {
                 config.priority(PriorityId(orig))?.let { priorityId = it.id; extra -= TaskReducer.ORIG_PRIORITY }
             }
             if (stateId == task.stateId && priorityId == task.priorityId) continue
-            upsert(task.copy(stateId = stateId, priorityId = priorityId, extra = extra), config, deltas)
+            var back = task.copy(stateId = stateId, priorityId = priorityId, extra = extra)
+            // Una nota que pasó por una versión anterior fue tarea un rato y pudo coger
+            // vencimiento o completarse: al volver a ser nota lo pierde (3.0.0).
+            if (back.isNote) back = back.copy(dueDate = null, completedAt = null)
+            upsert(back, config, deltas)
             rows++
         }
         return rows
@@ -958,7 +1156,7 @@ internal class TaskStore(private val db: TaskDb) {
         if (tasks.isEmpty()) return
         sql.transaction {
             val deltas = Deltas()
-            val seqs = LongArray(tasks.size) { nextSeq.getAndIncrement() }
+            val seqs = LongArray(tasks.size) { takeSeq() }
 
             sql.batch(
                 TaskRows.INSERT_NEW.trimIndent(),
@@ -1071,11 +1269,11 @@ internal class TaskStore(private val db: TaskDb) {
             path,
         ) {
             TaskRows.read(it) to CodeAnchor(
-                path = it.getString(13).orEmpty(),
-                line = it.getInt(14),
-                column = it.getInt(15),
-                text = it.getString(16).orEmpty(),
-                span = it.getInt(17),
+                path = it.getString(TaskRows.COLUMN_COUNT).orEmpty(),
+                line = it.getInt(TaskRows.COLUMN_COUNT + 1),
+                column = it.getInt(TaskRows.COLUMN_COUNT + 2),
+                text = it.getString(TaskRows.COLUMN_COUNT + 3).orEmpty(),
+                span = it.getInt(TaskRows.COLUMN_COUNT + 4),
             )
         }
         if (rows.isEmpty()) return emptyList()
@@ -1246,6 +1444,10 @@ internal class TaskStore(private val db: TaskDb) {
         at,
     )
 
+    /** Read through the writer so an import can see a blob recorded in its transaction. */
+    internal fun hasRecordedBlob(repo: RepoKey, id: AttachmentId): Boolean =
+        sql.count("SELECT count(*) FROM blob WHERE repo = ? AND id = ? AND missing = 0", repo.value, id.value) > 0
+
     /**
      * Los candidatos a recoger: los que nadie nombra y llevan más de la gracia escritos.
      *
@@ -1403,6 +1605,42 @@ internal class TaskStore(private val db: TaskDb) {
         at,
         n,
     )
+
+    /**
+     * Deja dicho que esta base admite otro escritor, y olvida los repositorios que una sesión
+     * que no terminó dejó a medio quitar. Lo llama [TaskDb] al abrirla. Ver [SharedMarks].
+     *
+     * **Sólo escribe si hace falta.** Reescribir la fecha en cada apertura haría constar la base
+     * como cambiada sin que nadie hubiera tocado una tarea, y con eso una copia diaria de más
+     * —ver `StoreMaintenance.backup`—. Y **no espera** a que otro programa suelte la base: el
+     * proyecto se está abriendo. Lo que no se pudo lo termina [RemovalMarks].
+     */
+    fun acceptWriters(at: Long) = settleMarks(at, removalsLeft())
+
+    /** Los repositorios anunciados como quitándose que hay ahora mismo en la base. */
+    fun removalsLeft(): Set<RepoKey> =
+        sql.rows("SELECT name FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING) { SharedMarks.repoOf(it.getString(0).orEmpty()) }.toSet()
+
+    /**
+     * Retira el anuncio de [ended] y deja la de [SharedMarks.WRITERS] si falta.
+     *
+     * @return `false` si la base estaba ocupada y queda por hacer.
+     */
+    fun settleMarks(at: Long, ended: Set<RepoKey>): Boolean {
+        val marked = sql.count("SELECT count(*) FROM chore WHERE name = ? AND n = 1", SharedMarks.WRITERS) > 0
+        if (marked && ended.isEmpty()) return true
+        return sql.transactionIfFree {
+            ended.forEach { forgetChore(SharedMarks.removing(it)) }
+            if (!marked) saveChore(SharedMarks.WRITERS, at, 1)
+            true
+        } ?: false
+    }
+
+    /** Si se podría escribir ahora mismo, sin esperar a nadie. Dentro de un instante puede que ya no. */
+    fun isFree(): Boolean = sql.transactionIfFree { true } ?: false
+
+    /** Anuncia que [repo] se va a vaciar o a quitar. Ver [SharedMarks.removing]. */
+    fun announceRemoval(repo: RepoKey, at: Long) = saveChore(SharedMarks.removing(repo), at, 0)
 
     private fun blobRow(row: Sql.Row) = BlobRecord(
         id = AttachmentId(row.getString(0).orEmpty()),

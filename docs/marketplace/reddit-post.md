@@ -19,6 +19,7 @@ Here's everything it does. It's a long list, sorry 😅
 - **One list per Git repository.** Several repos in the same project? Each one gets its own tasks, with a selector to switch and a toggle to search all of them at once. Submodules count too. No Git? It falls back to the project root.
 - **States as tabs**, with live counts that respect your search and filter. The defaults are To Do / In Progress / Review / Done, but you can have whatever states you want. The row scrolls sideways if they don't fit.
 - **A card per task**: priority stripe, a checkbox to complete it, a title of up to three lines, one line of the body, and badges for priority, code anchors, due date, tags, links, images and date.
+- **Subtasks**, as deep as you need. The parent card shows a `1/3` counter you click to open the branch, and each subtask keeps its own state, priority, tags and anchors. `⌘⇧N` / `Ctrl+Shift+N` adds one, and *Make Subtask Of…* moves tasks you already have.
 - **Bookmarks** pin a task to the top of its group, whatever its priority.
 - **View filter**: All / Open / Overdue / Bookmarked, on top of whatever you're searching.
 - **Empty repo?** The list shows you how to get started, with the shortcuts.
@@ -31,7 +32,7 @@ This is the part I use the most.
 - **The editor shows it.** Anchored lines get a mark in the priority colour, either a gutter icon or an inline `TODO` pill (your choice). Hover it to see the task, its tags and even its screenshots. Click it and the task opens in Tasklane.
 - **The card shows the code.** Expand an anchored card and you see the current code of that block, read live from the file. One click takes you back to the exact line and column.
 - **Anchors follow the code.** Adding lines above, re-indenting or moving the function a bit doesn't break them, because they're re-found by their text. Rename or move the file from the IDE, even with a refactoring, and the anchor goes with it. If the file disappears, the anchor shows as broken instead of silently doing nothing.
-- **`Alt+Enter` on a `// TODO`** turns it into an anchored task and removes the comment. *Import TODO Comments…* pulls in every TODO in the project without touching the code.
+- **`Alt+Enter` on a `// TODO`** creates an anchored task and keeps the comment. *Import TODO Comments…* pulls in every TODO in the project without touching the code.
 - **GitHub-style ranges work too**: paste `src/Login.kt:42-58` or `#L42-L58` into the dialog, with path autocompletion.
 
 [📷 02-anchor-tasks-to-code.png]

@@ -10,6 +10,115 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [4.1.0]
+
+### Añadido
+- **Otro programa puede tener la misma base abierta a la vez**, como la versión de terminal de
+  Tasklane: ninguno pierde lo que escribe el otro, y lo que cambia por fuera aparece en la ventana,
+  la barra de estado y el editor en un segundo.
+- Si la tarea que se está editando se borra desde otro sitio, al guardar el diálogo ofrece
+  crearla de nuevo con lo escrito. Antes se perdía sin avisar.
+
+### Cambiado
+- Vaciar o quitar un repositorio se anuncia en la base mientras dura, para que otro programa no le
+  añada tareas que se borrarían.
+- Si otro programa tiene ocupada la base más de tres segundos, un aviso dice que el cambio no se
+  aplicó. Unos ajustes que no se pudieron aplicar vuelven a como estaban; los que llegan en
+  `tasklane.xml`, por ejemplo con un `git pull`, se quedan y se aplican cuando queda libre.
+- **El diálogo de una tarea se cierra sólo cuando está guardada.** Si no se puede, sigue abierto con
+  todo lo escrito y lo dice.
+
+### Corregido
+- **El diálogo de edición guarda sólo lo que se tocó.** Guardaba todos los campos como estaban al
+  abrirlo, y devolvía a como estaba lo que un agente hubiera cambiado entretanto.
+- Deshacer y rehacer ya no se atascan si entretanto se borró o se terminó la principal, o se le puso
+  una secundaria abierta: la secundaria vuelve suelta, la principal sigue abierta, y lo demás se
+  aplica.
+- Si *Export and Remove* se queda a medias, el aviso dice dónde está la copia entera y que hay que
+  guardarla antes de reintentar.
+- Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
+  reparación.
+
+### Compatibilidad
+- **No cambia el esquema de la base** (sigue en la versión 2): la `4.0.1` abre lo que escribe la
+  `4.1.0`. Pero no uses una versión anterior a la vez que otro programa que escriba en la base: no
+  se entera de lo que cambia por fuera.
+
+## [4.0.1]
+
+### Corregido
+- **Errores en la 2026.1 y la 2026.2** al abrir el tablero, al crear la primera tarea desde el
+  código, al quitar un repositorio y al cerrar el proyecto: el paquete usaba llamadas que sólo
+  existen en la 2026.3.
+- Al elegir la tarea padre, una secundaria en otro estado salía dos veces.
+
+## [4.0.0]
+
+### Añadido
+- **Tareas secundarias:** una tarea puede tener otras dentro, a cualquier profundidad, y cada una
+  conserva su estado, prioridad, fecha, etiquetas, anclas e imágenes. Se crean con *Add Subtask…*
+  o `⌘⇧N`, y *Make Subtask Of…* cuelga de otra las que ya existen, de una en una o varias a la vez.
+  *Make Top-Level Task* las saca. Las tres están en el submenú *Subtasks* de la tarjeta.
+- **La tarea padre se elige entre las tarjetas de la lista**, con su prioridad, sus distintivos y
+  sus secundarias, y un buscador encima. *Show completed* añade las terminadas.
+- **Contador en la tarjeta** de la principal, `▸ 1/3`, que abre y cierra la rama. Unas líneas unen
+  cada hija con su padre, y la que está en otro estado que el de la pestaña dice cuál.
+- **Preguntas en vez de rechazos:** completar una principal ofrece completar sus hijas abiertas;
+  reabrir una hija, o crearla bajo un padre cerrado, ofrece reabrirlo; borrar una principal deja
+  elegir entre conservar las hijas o borrar la rama entera. Cada una es un solo `⌘Z`.
+- La jerarquía viaja en la exportación e importación de Tasklane, y al copiar un estado o un grupo
+  las secundarias salen con sangría.
+
+### Cambiado
+- El menú contextual va en bloques separados —abrir, marcar, estado y datos, posición, agente,
+  exportar, borrar— y todas sus entradas llevan icono, también las de los submenús.
+
+### Compatibilidad
+- **Cambia el esquema de la base** (versión 2). Se migra sola al abrir el proyecto y no se pierde
+  nada, pero una versión anterior del plugin abrirá esa base **en sólo lectura**.
+
+## [3.0.1]
+
+### Corregido
+- Crear una tarea desde un comentario TODO con `Alt+Enter` conserva el comentario en el
+  código y mantiene el ancla de la tarea en esa línea.
+
+## [3.0.0]
+
+### Añadido
+- **Notas:** lo que vale la pena recordar del código y no es trabajo pendiente. Funcionan como
+  las tareas —Markdown, etiquetas, anclas de código, capturas, casillas, marcador, orden a mano,
+  búsqueda y `⌘Z`— pero **sin estados**: ni casilla, ni prioridad, ni vencimiento.
+- **Su propia vista** en la ventana de Tasklane: el botón *Notes*, a la derecha de la barra de
+  herramientas, cambia entre tareas y notas, y la ventana recuerda en cuál estabas. Se agrupan sin grupos, por fecha o por
+  etiqueta, y de fábrica van a mano.
+- **Crear notas** con el `+` o `⌘N` de su lista, y con *Quick Add Note* desde cualquier sitio:
+  `⌃⌥⌘R` (`Ctrl+Alt+Win+R` fuera de macOS), un atajo propio. `⌘⌥R` sigue creando siempre
+  tareas. El diálogo de nota dice *New Note* y *Add Note*. Pegar o soltar en la lista
+  de notas crea notas.
+- **Search Everywhere** encuentra las notas con su icono y abre la vista de notas. Un ancla de
+  una nota se marca en el margen del editor en gris.
+- **MCP:** `tasklane_list_notes` y `tasklane_create_note`. `tasklane_list_tasks` ya no devuelve
+  notas; pedirle a una nota estado, prioridad o vencimiento, o completarla, es un error.
+
+### Compatibilidad
+- Las notas se guardan en la misma base, como filas de un estado reservado: **no cambia el
+  esquema** y la copia diaria, la reparación, la exportación `.zip`, *Export and Remove* y la
+  limpieza de imágenes las cubren. Una versión anterior no las enseña y, al pasar por sus
+  ajustes, las aparca en el estado por defecto sin perder nada; al volver a la `3.0.0` vuelven
+  a ser notas al arrancar.
+- `tasklane.xml` gana dos atributos opcionales, `noteGrouping` y `noteManualOrder`, que sólo se
+  escriben si se cambian. Una versión anterior los ignora.
+
+## [2.34.0]
+
+### Añadido
+- **Autocompletado de etiquetas en el texto de la tarea:** al escribir `#`, se sugieren las
+  etiquetas existentes del repositorio activo, con su color y número de tareas. Al elegir una,
+  pasa a las fichas sin salir del editor. También está disponible al editar una tarea.
+- Se mantienen la escritura de etiquetas con separadores y el texto Markdown, incluido el código.
+  No cambia el formato de los datos.
+
 ## [2.33.0]
 
 ### Añadido

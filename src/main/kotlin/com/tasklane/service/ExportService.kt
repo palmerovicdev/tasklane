@@ -20,6 +20,7 @@ import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
 import com.tasklane.TasklaneBundle
 import com.tasklane.data.config.TasklaneWorkspaceService
+import com.tasklane.data.sqlite.Sql
 import com.tasklane.data.sqlite.TaskArchive
 import com.tasklane.data.sqlite.TasksXmlWriter
 import com.tasklane.data.store.StorageLayout
@@ -27,6 +28,7 @@ import com.tasklane.data.sqlite.RepoSnapshot
 import com.tasklane.domain.export.ExportFormat
 import com.tasklane.domain.export.FileFormat
 import com.tasklane.domain.export.TaskCsvWriter
+import com.tasklane.paging.HierarchyTraversal
 import com.tasklane.domain.export.TaskExporter
 import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TasklaneConfig
@@ -125,14 +127,21 @@ class ExportService(private val project: Project) {
                 private val text = StringBuilder()
                 private var written = 0
                 private var copied = false
+                private var tooMany = false
 
                 override fun run(indicator: ProgressIndicator) {
-                    written = write(request, TaskExporter.Stream(text, config, format), indicator)
+                    try {
+                        written = write(request, TaskExporter.Stream(text, config, format), indicator, CLIPBOARD_LIMIT)
+                    } catch (_: ClipboardLimitExceeded) {
+                        tooMany = true
+                        return
+                    }
                     if (written > 0) copied = putOnClipboard(text.toString())
                 }
 
                 /** Lo que se dice al final es lo que pasó, no lo que se pidió. Ver [putOnClipboard]. */
                 override fun onSuccess() = when {
+                    tooMany -> offerHierarchyFile(request)
                     written == 0 -> notify(TasklaneBundle.message("export.empty"), NotificationType.INFORMATION)
                     copied -> notify(TasklaneBundle.message("export.copied", written), NotificationType.INFORMATION)
                     else -> notify(TasklaneBundle.message("export.clipboard.failed", written), NotificationType.ERROR)
@@ -144,6 +153,16 @@ class ExportService(private val project: Project) {
                 }
             },
         )
+    }
+
+    private fun offerHierarchyFile(request: TasklanePanel.ExportRequest) {
+        val save = MessageDialogBuilder.yesNo(
+            TasklaneBundle.message("export.tooMany.title"),
+            TasklaneBundle.message("export.tooMany.hierarchy", CLIPBOARD_LIMIT),
+        ).yesText(TasklaneBundle.message("export.tooMany.save")).ask(project)
+        if (!save) return
+        val file = chooseFile(request.name, textExtension()) ?: return
+        toFile(request, file)
     }
 
     /**
@@ -237,32 +256,53 @@ class ExportService(private val project: Project) {
      * mira si se canceló y mueve la barra: son las dos cosas que una operación de minutos
      * le debe a quien espera.
      */
-    private fun write(request: TasklanePanel.ExportRequest, stream: TaskExporter.Stream, indicator: ProgressIndicator): Int =
-        writeSections(request, indicator, stream::section, stream::task)
+    private fun write(
+        request: TasklanePanel.ExportRequest,
+        stream: TaskExporter.Stream,
+        indicator: ProgressIndicator,
+        limit: Int = Int.MAX_VALUE,
+    ): Int = writeSections(request, indicator, stream::section, limit) { task, depth -> stream.task(task, depth) }
 
     private fun writeSections(
         request: TasklanePanel.ExportRequest,
         indicator: ProgressIndicator,
         onSection: (String, LocalDate?) -> Unit,
-        onTask: (Task) -> Unit,
+        limit: Int = Int.MAX_VALUE,
+        onTask: (Task, Int) -> Unit,
     ): Int {
         indicator.isIndeterminate = false
         val total = request.size.coerceAtLeast(1)
         var written = 0
+        var rootsRead = 0
         request.pager.snapshot { pager ->
             for (section in request.sections) {
                 indicator.checkCanceled()
                 onSection(section.heading, section.date)
                 section.read(pager) { chunk ->
                     indicator.checkCanceled()
-                    chunk.forEach(onTask)
-                    written += chunk.size
-                    indicator.fraction = written.toDouble() / total
+                    for (root in chunk) {
+                        if (section.includeDescendants) {
+                            HierarchyTraversal.visit(root, pager) { task, depth ->
+                                indicator.checkCanceled()
+                                if (written >= limit) throw ClipboardLimitExceeded()
+                                onTask(task, depth)
+                                written++
+                            }
+                        } else {
+                            if (written >= limit) throw ClipboardLimitExceeded()
+                            onTask(root, 0)
+                            written++
+                        }
+                    }
+                    rootsRead += chunk.size
+                    indicator.fraction = rootsRead.toDouble() / total
                 }
             }
         }
         return written
     }
+
+    private class ClipboardLimitExceeded : RuntimeException(null, null, false, false)
 
     /**
      * *Save to File*: la selección, un grupo o un estado a un fichero, **en el formato que
@@ -287,7 +327,7 @@ class ExportService(private val project: Project) {
                             FileFormat.CSV -> {
                                 val csv = TaskCsvWriter(out, config)
                                 csv.begin()
-                                writeSections(request, indicator, { _, _ -> }, csv::task)
+                                writeSections(request, indicator, { _, _ -> }) { task, depth -> csv.task(task, depth) }
                             }
 
                             FileFormat.MARKDOWN, FileFormat.PLAIN -> {
@@ -527,10 +567,12 @@ class ExportService(private val project: Project) {
                 true,
             ) {
                 private var written = 0
+                private var exported = false
                 private var removed = false
 
                 override fun run(indicator: ProgressIndicator) {
                     indicator.isIndeterminate = false
+                    service.announceRemoval(repo)
 
                     // 1. Exportar, sobre una foto. Cancelable.
                     val text = if (target == null) StringBuilder() else null
@@ -554,6 +596,8 @@ class ExportService(private val project: Project) {
                     if (text != null && text.isNotEmpty() && !putOnClipboard(text.toString())) {
                         throw ClipboardRefused(written)
                     }
+
+                    exported = true
 
                     // 3. Borrar. Ya no se cancela: ver `TaskService.removeRepo`.
                     indicator.fraction = 0.0
@@ -591,6 +635,14 @@ class ExportService(private val project: Project) {
 
                 override fun onThrowable(error: Throwable) {
                     if (!removed) service.cancelRemoval(repo)
+                    // Con parte ya borrada, volver a exportar copiaría sólo lo que queda encima de
+                    // la única copia entera: antes de reintentar hay que ponerla a salvo.
+                    val halfway = when {
+                        !exported -> null
+                        target != null -> TasklaneBundle.message("export.remove.locked.file", ref.displayName, written, target)
+                        else -> TasklaneBundle.message("export.remove.locked.clipboard", ref.displayName, written)
+                    }
+                    if (warnBusy(error, ref, halfway)) return
                     val message = when (error) {
                         is IncompleteExport ->
                             TasklaneBundle.message("export.remove.incomplete", ref.displayName, error.written, error.expected)
@@ -602,6 +654,14 @@ class ExportService(private val project: Project) {
                 }
             },
         )
+    }
+
+    /** Si lo que impidió quitar o vaciar [ref] es que otro programa tenía la base, lo dice, o dice [halfway]. */
+    private fun warnBusy(error: Throwable, ref: RepositoryRef, halfway: String? = null): Boolean {
+        if (!Sql.isBusy(error)) return false
+        thisLogger().warn("Tasklane: otro programa tiene reservada la base, y ${ref.key} no se quitó", error)
+        notify(halfway ?: TasklaneBundle.message("export.remove.locked", ref.displayName), NotificationType.WARNING)
+        return true
     }
 
     /** Lo exportado no cuadra con lo que la foto contaba: no se borra nada. */
@@ -764,6 +824,7 @@ class ExportService(private val project: Project) {
                     notify(TasklaneBundle.message("clear.done", removed, ref.displayName), NotificationType.INFORMATION)
 
                 override fun onThrowable(error: Throwable) {
+                    if (warnBusy(error, ref)) return
                     thisLogger().warn("Tasklane: no se pudo vaciar $repo", error)
                     notify(TasklaneBundle.message("clear.failed", ref.displayName, error.message.orEmpty()), NotificationType.ERROR)
                 }

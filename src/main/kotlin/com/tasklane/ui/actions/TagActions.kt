@@ -1,5 +1,6 @@
 package com.tasklane.ui.actions
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.actionSystem.ActionGroup
 import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
@@ -70,7 +71,8 @@ private class RemoveTagAction(private val tag: String, color: JBColor?) : PanelA
     init {
         templatePresentation.setText("#$tag", false)
         // El mismo cuadro que la prioridad en su menú: ver `PriorityDot.menu`.
-        templatePresentation.icon = color?.let { ColorIcon(JBUI.scale(MENU), JBUI.scale(MENU_COLOR), it, true) }
+        templatePresentation.icon =
+            color?.let { ColorIcon(JBUI.scale(MENU), JBUI.scale(MENU_COLOR), it, true) } ?: AllIcons.General.Hashtag
     }
 
     override fun update(e: AnActionEvent) {

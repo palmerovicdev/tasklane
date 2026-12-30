@@ -18,6 +18,7 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Optional
 
 /**
  * Deshacer y rehacer contra una base de verdad (2.16.0): lo mismo que hace
@@ -35,7 +36,9 @@ class UndoRoundTripTest {
     ).normalized()
 
     private fun TaskStore.recorded(command: TaskCommand, config: TasklaneConfig = CONFIG): Change = write {
-        val subject = TaskReducer.Subject(config, tasks(reducer.targetsOf(command))) { nextOrder(REPO) }
+        val targets = reducer.targetsOf(command)
+        val seen = if (command is TaskCommand.Revert) around(targets) else tasks(targets)
+        val subject = TaskReducer.Subject(config, seen) { nextOrder(REPO) }
         val plan = reducer.plan(subject, command)
         val moves = plan.mutations.filterIsInstance<Mutation.Place>().mapNotNull { place ->
             neighbours(place.id)?.let { (above, below) -> TaskCommand.Move(place.repo, place.id, above, below) }
@@ -164,4 +167,176 @@ class UndoRoundTripTest {
     }
 
     private fun TaskStore.countOpen(): Int = tasks(listOf("t1", "t2", "t3").map(::TaskId)).count { it.completedAt == null }
+
+    // ------------------------------------------- lo que otro programa hizo entretanto
+
+    /** Dos programas con la misma base: ver `SharedWritersTest`. */
+    private fun withOther(block: (ide: TaskStore, other: TaskStore) -> Unit) = withStore { store, db ->
+        TaskDb.open(db.file.parent)!!.use { block(store, TaskStore(it)) }
+    }
+
+    @Test
+    fun `deshacer un cambio de una tarea que el otro borro no hace nada`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("a", order = 3), task("b", order = 2), task("c", order = 1)))))
+        val edited = ide.recorded(TaskCommand.UpdateBody(REPO, TaskId("a"), "Otra cosa"))
+        val moved = ide.recorded(TaskCommand.Move(REPO, TaskId("c"), null, TaskId("b")), manual)
+        val created = ide.recorded(TaskCommand.Create(REPO, "Nueva", id = TaskId("d")))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf("a", "b", "c", "d").map(::TaskId))))
+
+        for (change in listOf(edited, moved, created)) ide.recorded(TaskCommand.Revert(change), manual)
+
+        assertEquals(0, ide.countOf(REPO))
+    }
+
+    @Test
+    fun `deshacer devuelve lo propio y respeta lo que cambio el otro`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("a", tags = listOf("api"))))))
+        val change = ide.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), body = "Mío", priorityId = TasklaneConfig.HIGH))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), body = "Suyo", tags = listOf("ui")))
+
+        ide.recorded(TaskCommand.Revert(change))
+
+        val now = ide.task(TaskId("a"))!!
+        assertEquals("Suyo", now.body)
+        assertEquals(listOf("ui"), now.tags)
+        assertEquals(TasklaneConfig.NORMAL, now.priorityId)
+    }
+
+    /**
+     * La principal que ya no está no puede impedir que vuelva su secundaria: el almacén
+     * rechazaría el deshacer entero, una y otra vez, y lo borrado no volvería nunca. Vuelve
+     * suelta, que es como habría quedado si se hubiera borrado la principal con ella delante.
+     */
+    @Test
+    fun `una secundaria borrada vuelve suelta si el otro borro su principal`() = withOther { ide, other ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val deleted = ide.recorded(TaskCommand.Delete(REPO, listOf(child.id)))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf(TaskId("madre")))))
+
+        ide.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(child.copy(parentId = null), ide.task(child.id))
+    }
+
+    @Test
+    fun `una secundaria sacada se queda suelta si el otro borro su principal`() = withOther { ide, other ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val detached = ide.recorded(TaskCommand.UpdateTask(REPO, child.id, parentId = Optional.empty()))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf(TaskId("madre")))))
+
+        ide.recorded(TaskCommand.Revert(detached))
+
+        assertNull(ide.task(child.id)!!.parentId)
+    }
+
+    @Test
+    fun `borrar la principal con su secundaria y deshacerlo las devuelve juntas`() = withStore { store, _ ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        store.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val deleted = store.recorded(TaskCommand.Delete(REPO, listOf(TaskId("madre"), child.id)))
+
+        store.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(child, store.task(child.id))
+    }
+
+    private fun state(id: String, to: StateId) = TaskCommand.ChangeState(REPO, TaskId(id), to)
+
+    private fun TaskStore.family(vararg closed: String) = apply(
+        CONFIG,
+        listOf(
+            Mutation.Upsert(
+                listOf(task("madre"), task("hija").copy(parentId = TaskId("madre"))).map {
+                    if (it.id.value in closed) it.copy(stateId = TasklaneConfig.DONE, completedAt = it.updatedAt) else it
+                },
+            ),
+        ),
+    )
+
+    /** Rechazarlo lo dejaría en la pila, y con él todo lo anterior, sin poder deshacerse nunca. */
+    @Test
+    fun `una secundaria abierta vuelve suelta si el otro termino su principal`() = withOther { ide, other ->
+        ide.family()
+        val deleted = ide.recorded(TaskCommand.Delete(REPO, listOf(TaskId("hija"))))
+        other.recorded(state("madre", TasklaneConfig.DONE))
+
+        ide.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+        assertEquals(TasklaneConfig.DONE, ide.task(TaskId("madre"))!!.stateId)
+    }
+
+    @Test
+    fun `volver bajo su principal la deja suelta si el otro puso la principal debajo de ella`() = withOther { ide, other ->
+        ide.family()
+        val detached = ide.recorded(TaskCommand.UpdateTask(REPO, TaskId("hija"), parentId = Optional.empty()))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("madre"), parentId = Optional.of(TaskId("hija"))))
+
+        ide.recorded(TaskCommand.Revert(detached))
+
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+        assertEquals(TaskId("hija"), ide.task(TaskId("madre"))!!.parentId)
+    }
+
+    @Test
+    fun `reabrir una secundaria al deshacer la suelta si el otro termino su principal`() = withOther { ide, other ->
+        ide.family()
+        val done = ide.recorded(state("hija", TasklaneConfig.DONE))
+        other.recorded(state("madre", TasklaneConfig.DONE))
+
+        ide.recorded(TaskCommand.Revert(done))
+
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+    }
+
+    /** Lo que se rehace es todo menos terminar la que ya no se puede terminar. */
+    @Test
+    fun `rehacer terminar una rama deja abierta la principal si el otro le puso una secundaria abierta`() = withOther { ide, other ->
+        ide.family()
+        val done = ide.recorded(TaskCommand.Batch(listOf(state("hija", TasklaneConfig.DONE), state("madre", TasklaneConfig.DONE))))
+        val redo = ide.recorded(TaskCommand.Revert(done))
+        other.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("otra").copy(parentId = TaskId("madre"))))))
+
+        val again = ide.recorded(TaskCommand.Revert(redo))
+
+        assertEquals(TasklaneConfig.DONE, ide.task(TaskId("hija"))!!.stateId)
+        assertEquals(todo, ide.task(TaskId("madre"))!!.stateId)
+        assertNull(ide.task(TaskId("madre"))!!.completedAt)
+        assertEquals(TaskId("madre"), ide.task(TaskId("otra"))!!.parentId)
+
+        // Y se sigue pudiendo deshacer lo que sí se rehízo.
+        ide.recorded(TaskCommand.Revert(again))
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+    }
+
+    @Test
+    fun `sin nadie mas, deshacer y rehacer una rama la termina entera`() = withStore { store, _ ->
+        store.family()
+        val done = store.recorded(TaskCommand.Batch(listOf(state("hija", TasklaneConfig.DONE), state("madre", TasklaneConfig.DONE))))
+        val redo = store.recorded(TaskCommand.Revert(done))
+        assertEquals(TaskId("madre"), store.task(TaskId("hija"))!!.parentId)
+        assertEquals(todo, store.task(TaskId("madre"))!!.stateId)
+
+        store.recorded(TaskCommand.Revert(redo))
+
+        assertEquals(listOf(TasklaneConfig.DONE, TasklaneConfig.DONE), listOf("hija", "madre").map { store.task(TaskId(it))!!.stateId })
+        assertEquals(TaskId("madre"), store.task(TaskId("hija"))!!.parentId)
+    }
+
+    /** Deshacer un campo no toca de quién cuelga ahora: eso lo cambió otro. */
+    @Test
+    fun `deshacer una edicion respeta la principal que le puso el otro`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), task("a")))))
+        val edited = ide.recorded(TaskCommand.UpdateBody(REPO, TaskId("a"), "Otra cosa"))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), parentId = Optional.of(TaskId("madre"))))
+
+        ide.recorded(TaskCommand.Revert(edited))
+
+        assertEquals(task("a").body, ide.task(TaskId("a"))!!.body)
+        assertEquals(TaskId("madre"), ide.task(TaskId("a"))!!.parentId)
+    }
 }

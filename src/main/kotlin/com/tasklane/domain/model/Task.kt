@@ -48,6 +48,8 @@ data class Task(
      * que abrir el proyecto con una versión vieja no borre datos futuros.
      */
     val extra: Map<String, String> = emptyMap(),
+    /** Parent task ID, or null when this task is a root. */
+    val parentId: TaskId? = null,
 ) {
     /**
      * Dónde empieza y acaba el título dentro de [body]: la primera línea con texto,
@@ -91,6 +93,9 @@ data class Task(
             return@run fallback
         }
     }
+
+    /** Una nota (3.0.0): sin estado, ni prioridad, ni vencimiento. Ver [TasklaneConfig.NOTE]. */
+    val isNote: Boolean get() = stateId == TasklaneConfig.NOTE
 
     /** Primera línea no vacía: lo que se muestra en la fila del árbol. */
     val title: String by lazy(LazyThreadSafetyMode.PUBLICATION) {

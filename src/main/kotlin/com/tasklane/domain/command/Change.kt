@@ -22,6 +22,8 @@ import com.tasklane.domain.model.TaskId
 data class Change(
     val rows: List<RowChange> = emptyList(),
     val moves: List<TaskCommand.Move> = emptyList(),
+    /** Some affected rows were not captured; this change cannot be undone safely. */
+    val incomplete: Boolean = false,
 ) {
     val isEmpty: Boolean get() = rows.isEmpty() && moves.isEmpty()
 
@@ -32,7 +34,25 @@ data class Change(
     val repos: Set<RepoKey> get() = rows.mapTo(LinkedHashSet()) { it.repo }.apply { moves.mapTo(this) { it.repo } }
 
     /** Las dos juntas, como si fueran un gesto: lo usa el borrado de un grupo, que va por tandas. */
-    operator fun plus(other: Change): Change = Change(rows + other.rows, moves + other.moves)
+    operator fun plus(other: Change): Change = Change(rows + other.rows, moves + other.moves, incomplete || other.incomplete)
+
+    /** Capture the child detachments performed by the store when it deletes parents. */
+    fun withDetachedChildren(children: List<Task>, deleted: Set<TaskId>, incomplete: Boolean = false): Change {
+        if (deleted.isEmpty()) return this
+        val byId = rows.associateByTo(LinkedHashMap()) { it.id }
+        for (child in children) {
+            if (child.id in deleted) continue
+            val existing = byId[child.id]
+            val after = if (existing == null) child else existing.after
+            if (after?.parentId !in deleted) continue
+            byId[child.id] = RowChange(if (existing == null) child else existing.before, after!!.copy(parentId = null))
+        }
+        for (row in byId.values.toList()) {
+            val after = row.after ?: continue
+            if (after.parentId in deleted) byId[row.id] = RowChange(row.before, after.copy(parentId = null))
+        }
+        return copy(rows = byId.values.toList(), incomplete = this.incomplete || incomplete)
+    }
 
     companion object {
         val NONE = Change()

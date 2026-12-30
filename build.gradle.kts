@@ -131,6 +131,75 @@ intellijPlatform {
         // junto con pluginVersion; el historial largo vive en CHANGELOG.md.
         changeNotes = provider {
             """
+            <h3>4.1.0 &mdash; ready to share the database</h3>
+            <ul>
+              <li><b>Another program can use the same task database at the same time.</b> Neither
+                  loses what the other writes, and changes made outside show up in the tool
+                  window, the status bar and the editor within a second.</li>
+              <li><b>The task dialog closes only once the task is saved.</b> If it cannot be saved,
+                  the dialog stays open with everything you wrote and tells you why.</li>
+              <li>If the task you are editing is deleted elsewhere, the dialog offers to create it
+                  again with your text.</li>
+              <li>Fixed: editing a task saves only what you touched. It used to put back the other
+                  fields as they were when the dialog opened, undoing what an agent had changed
+                  meanwhile.</li>
+              <li>Fixed: Undo and Redo no longer get stuck when a parent task was deleted or
+                  completed in between.</li>
+              <li>Fixed: <b>Export and Remove</b> says what to do with the exported copy when it
+                  could not finish removing the tasks.</li>
+              <li>Fixed: a damaged database is reported as soon as it is noticed while
+                  reading.</li>
+            </ul>
+            <p><b>Compatibility:</b> no database schema change.</p>
+            <h3>4.0.1</h3>
+            <ul>
+              <li>Fixed: errors on 2026.1 and 2026.2 when opening the board, creating the first
+                  task from the code, removing a repository or closing a project.</li>
+              <li>Fixed: when choosing a parent, a subtask in another state was listed twice.</li>
+            </ul>
+            <h3>4.0.0 &mdash; subtasks</h3>
+            <ul>
+              <li><b>Subtasks</b>: break a task into smaller ones, as deep as you need. Each keeps
+                  its own state, priority, due date, tags and code anchors. Add one with
+                  Cmd+Shift+N (Ctrl+Shift+N elsewhere) or <b>Add Subtask</b>, or move existing
+                  tasks with <b>Make Subtask Of</b>.</li>
+              <li>Choose the parent from the same cards as the list, with a search on top.</li>
+              <li>The card menu is grouped into sections, and every entry has an icon.</li>
+              <li>The parent card counts what is done. Click the counter to show its subtasks,
+                  tied to it by guide lines.</li>
+              <li>Completing a parent offers to complete its open subtasks, reopening a subtask
+                  offers to reopen its parent, and deleting a parent lets you keep its subtasks or
+                  delete them too. Each is a single Undo.</li>
+              <li>The database is upgraded when you open the project, keeping all your tasks.
+                  Older versions of Tasklane open an upgraded database read-only.</li>
+            </ul>
+            <h3>3.0.1 &mdash; keep TODO comments in code</h3>
+            <ul>
+              <li>Creating a Tasklane task from a TODO comment with <code>Alt+Enter</code>
+                  keeps the comment in the code and anchors the task to that line.</li>
+            </ul>
+            <h3>3.0.0 &mdash; notes</h3>
+            <ul>
+              <li><b>Notes</b>: things worth remembering about the code that are not work to do.
+                  Markdown, tags, code anchors, screenshots, checklists, bookmarks, manual order,
+                  search and Undo, like tasks, but with <b>no state, priority or due date</b>.</li>
+              <li>Their own view in the Tasklane window: the <b>Notes</b> button at the right of
+                  the toolbar switches between tasks and notes. Group them by date or tag, or keep them in manual order.</li>
+              <li>Create notes from their list, or with <b>Quick Add Note</b> from anywhere:
+                  Ctrl+Cmd+Alt+R (Ctrl+Alt+Win+R elsewhere), a shortcut of its own; Cmd+Alt+R keeps
+                  creating tasks. Search Everywhere finds notes too.</li>
+              <li>MCP: <code>tasklane_list_notes</code> and <code>tasklane_create_note</code>.</li>
+              <li>No database schema change: backups, repair, .zip export and Export and Remove
+                  cover notes. Older versions keep them as tasks and lose nothing.</li>
+            </ul>
+            <h3>2.34.0 &mdash; tag suggestions while you write</h3>
+            <ul>
+              <li>Type <code>#</code> in the task text to see the active repository's existing
+                  tags, with their colours and usage counts. Choose one to add it as a tag
+                  without leaving the editor.</li>
+              <li>Existing inline-tag and Markdown behaviour is unchanged. No task data format
+                  changes.</li>
+            </ul>
             <h3>2.33.0 &mdash; optional system-wide Quick Add</h3>
             <ul>
               <li>Open the existing <b>New Task</b> dialog while another application is focused,

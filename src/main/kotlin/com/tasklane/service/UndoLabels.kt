@@ -27,6 +27,10 @@ internal object UndoLabels {
         val parts = ((command as? TaskCommand.Batch)?.commands ?: listOfNotNull(command))
             .filterNot { it is TaskCommand.Move }
         if (change.moves.isNotEmpty() && (parts.isEmpty() || rows.isEmpty())) return Label("undo.what.reordered")
+        val deleted = rows.count { it.before != null && it.after == null }
+        if (deleted > 0 && (parts.isEmpty() || parts.all { it is TaskCommand.Delete })) {
+            return Label("undo.what.deleted", listOf(deleted))
+        }
         if (rows.all { it.before == null }) return Label("undo.what.created", listOf(n))
         if (rows.all { it.after == null }) return Label("undo.what.deleted", listOf(n))
 

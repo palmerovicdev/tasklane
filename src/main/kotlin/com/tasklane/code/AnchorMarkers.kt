@@ -365,10 +365,16 @@ internal class AnchorMarkers(
     private fun lineAt(document: Document, index: Int): String =
         document.getText(TextRange(document.getLineStartOffset(index), document.getLineEndOffset(index)))
 
-    /** El color de la prioridad que manda, que es la de la primera: ver [AnchoredTasks.order]. */
-    private fun colorOf(entries: List<AnchoredTask>): Color =
-        model.config.priorityOrDefault(entries.first().task.priorityId)
-            .let { JBColor(it.colorLight, it.colorDark) }
+    /**
+     * El color de la prioridad que manda, que es la de la primera: ver [AnchoredTasks.order].
+     * Una nota (3.0.0) no tiene prioridad: su marca va en gris, que es lo que la distingue de
+     * una tarea en el margen.
+     */
+    private fun colorOf(entries: List<AnchoredTask>): Color {
+        val first = entries.first().task
+        if (first.isNote) return JBColor.GRAY
+        return model.config.priorityOrDefault(first.priorityId).let { JBColor(it.colorLight, it.colorDark) }
+    }
 
     private fun iconOf(entries: List<AnchoredTask>) = AnchorIcon(colorOf(entries), entries.size > 1)
 

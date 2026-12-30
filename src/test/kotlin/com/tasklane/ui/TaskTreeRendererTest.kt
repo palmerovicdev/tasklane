@@ -14,6 +14,7 @@ import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.query.QueryParser
+import com.tasklane.paging.ChildProgress
 import com.tasklane.domain.text.ImageRefParser
 import com.tasklane.domain.text.LinkExtractor
 import com.tasklane.ui.toolwindow.CardImageView
@@ -24,6 +25,7 @@ import com.tasklane.ui.toolwindow.CodeSnippets
 import com.tasklane.ui.toolwindow.GroupNode
 import com.tasklane.ui.toolwindow.Run
 import com.tasklane.ui.toolwindow.TaskNode
+import com.tasklane.ui.toolwindow.TaskTreeModel
 import com.tasklane.ui.toolwindow.TaskRowActions
 import com.tasklane.ui.toolwindow.TaskTreeRenderer
 import com.tasklane.ui.toolwindow.TextPos
@@ -32,6 +34,7 @@ import com.tasklane.ui.toolwindow.paintedRowBounds
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
 import org.junit.Test
@@ -53,6 +56,76 @@ import javax.swing.tree.DefaultTreeModel
  * se rompería al reorganizar el panel del renderer de la plataforma.
  */
 class TaskTreeRendererTest {
+
+    /** A parent with one child under it, both visible, at [width]. */
+    private fun branch(parent: Task, child: Task, width: Int): JTree {
+        val root = CheckedTreeNode("root")
+        val node = TaskNode(parent, false, ChildProgress(1, 2))
+        node.add(TaskNode(child, false))
+        root.add(node)
+        return JTree(TaskTreeModel(root)).apply {
+            cellRenderer = renderer
+            isRootVisible = false
+            showsRootHandles = false
+            rowHeight = 0
+            setSize(width, 400)
+            doLayout()
+            remeasure(this)
+        }
+    }
+
+    private fun subtasksOf(tree: JTree, row: Int) =
+        renderer.hotspots(tree, row).filter { it.hotspot is TaskTreeRenderer.Hotspot.Subtasks }
+
+    @Test
+    fun `the subtask counter is the first badge and answers where it is painted, also at the minimum width`() {
+        val anchors = listOf(CodeAnchor("src/One.kt", 0), CodeAnchor("src/Two.kt", 1), CodeAnchor("src/Three.kt", 2))
+        for (width in listOf(600, MIN_WIDTH, MIN_WIDTH - 60)) {
+            val tree = branch(task("Parent", anchors = anchors, tags = listOf("api", "backend")), task("Child"), width)
+            val placed = subtasksOf(tree, 0).single()
+            assertTrue("the counter comes before the rest of the badges", renderer.hotspots(tree, 0).none {
+                it.bounds.y == placed.bounds.y && it.bounds.x < placed.bounds.x
+            })
+            val center = Point(placed.bounds.x + placed.bounds.width / 2, placed.bounds.y + placed.bounds.height / 2)
+            val hotspot = renderer.hotspotAt(tree, center) as TaskTreeRenderer.Hotspot.Subtasks
+            assertFalse(hotspot.open)
+            tree.expandPath(hotspot.path)
+            remeasure(tree)
+            assertTrue((subtasksOf(tree, 0).single().hotspot as TaskTreeRenderer.Hotspot.Subtasks).open)
+            assertTrue("a card without subtasks has no counter", subtasksOf(tree, 1).isEmpty())
+        }
+    }
+
+    @Test
+    fun `a card to be chosen has no buttons and still folds its subtasks`() {
+        renderer.picking = true
+        val tree = branch(task("Parent"), task("Child"), 440)
+        val hotspots = renderer.hotspots(tree, 0).map { it.hotspot }
+        assertTrue(hotspots.none { it is TaskTreeRenderer.Hotspot.Copy })
+        assertEquals(1, subtasksOf(tree, 0).size)
+        val bounds = painted(tree, 0)
+        for (x in bounds.x + bounds.width / 2 until bounds.x + bounds.width step 2) {
+            assertNull(renderer.targetAt(tree, Point(x, bounds.y + bounds.height / 2)))
+        }
+    }
+
+    @Test
+    fun `a subtask cannot be dragged by hand but its parent can`() {
+        renderer.reorderable = true
+        renderer.hoveredRow = 0
+        val tree = branch(task("Parent"), task("Child"), 600)
+        tree.expandRow(0)
+        remeasure(tree)
+        fun grip(row: Int): Boolean {
+            renderer.hoveredRow = row
+            val bounds = painted(tree, row)
+            return (bounds.y until bounds.y + bounds.height step 2).any { y ->
+                (bounds.x + bounds.width - 60 until bounds.x + bounds.width step 2).any { x -> renderer.isOnHandle(tree, Point(x, y)) }
+            }
+        }
+        assertTrue(grip(0))
+        assertFalse(grip(1))
+    }
 
     private val renderer = TaskTreeRenderer().apply {
         config = TasklaneConfig.DEFAULT
@@ -1573,5 +1646,39 @@ class TaskTreeRendererTest {
         val copied = copyTextOf(tree).split("\n")
         assertEquals(file.size, copied.size)
         assertEquals("\tdos", copied[1])
+    }
+
+    // ---------------------------------------------------------------- notas (3.0.0)
+
+    private fun note(body: String) = task(body, priority = TasklaneConfig.HIGH).copy(stateId = TasklaneConfig.NOTE)
+
+    @Test
+    fun `una nota no tiene casilla`() {
+        val tree = treeWith(note("Idea suelta"))
+        val bounds = painted(tree, 0)
+        val y = bounds.y + bounds.height / 2
+
+        assertFalse("una nota no se completa", renderer.isOnCheckbox(tree, Point(bounds.x + 1, y)))
+    }
+
+    @Test
+    fun `una nota no ensena prioridad`() {
+        val tree = treeWith(note("Idea suelta"))
+
+        val hit = scan(tree, painted(tree, 0)) { renderer.hotspotAt(tree, it) as? TaskTreeRenderer.Hotspot.Priority }
+
+        assertEquals(null, hit)
+    }
+
+    @Test
+    fun `una nota no tiene boton de estado pero si marcador y menu`() {
+        val tree = treeWith(note("Idea suelta"), MIN_WIDTH)
+        renderer.hoveredRow = 0
+
+        val targets = scanAll(tree, painted(tree, 0)) { point -> renderer.targetAt(tree, point) }
+
+        assertFalse("una nota no cambia de estado", TaskTreeRenderer.RowTarget.STATE in targets)
+        assertTrue(TaskTreeRenderer.RowTarget.BOOKMARK in targets)
+        assertTrue(TaskTreeRenderer.RowTarget.MENU in targets)
     }
 }

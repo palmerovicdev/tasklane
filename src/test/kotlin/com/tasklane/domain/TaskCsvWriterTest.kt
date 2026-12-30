@@ -39,6 +39,16 @@ class TaskCsvWriterTest {
     }
 
     @Test
+    fun `nested CSV rows show their depth without changing existing columns`() {
+        val text = buildString {
+            val writer = TaskCsvWriter(this, TasklaneConfig.DEFAULT, zone)
+            writer.task(task("child"), 2)
+        }
+        assertTrue(text.contains("    ↳ child,,Done,High"))
+        assertEquals(13, TaskCsvWriter.COLUMNS.size)
+    }
+
+    @Test
     fun `sin tareas sale la cabecera con su BOM`() {
         assertEquals("﻿" + TaskCsvWriter.COLUMNS.joinToString(",") + "\r\n", csv())
     }

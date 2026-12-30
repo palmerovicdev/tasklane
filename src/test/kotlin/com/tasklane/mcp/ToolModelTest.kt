@@ -213,4 +213,17 @@ class ToolModelTest {
         )
         assertEquals("\"\\u0001\"", ToolJson.write("\u0001"))
     }
+
+    @Test
+    fun `una nota se resume sin estado ni prioridad`() {
+        val views = TaskViews(config, { "root" }, now, zone)
+        val note = task("Por qué el login va por aquí").copy(stateId = TasklaneConfig.NOTE)
+
+        val summary = views.summary(note)
+
+        assertEquals("note", summary["kind"])
+        assertFalse("state" in summary)
+        assertFalse("priority" in summary)
+        assertEquals("los de una tarea siguen ahí", "ToDo", views.summary(task("Tarea"))["state"])
+    }
 }

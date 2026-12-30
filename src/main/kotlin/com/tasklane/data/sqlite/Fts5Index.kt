@@ -123,7 +123,7 @@ internal class Fts5Index(private val sql: Sql) : TaskSearchIndex {
                 *args,
             ) { rows ->
                 val task = TaskRows.read(rows)
-                if (residual == null || residual(task)) found += (position[rows.getLong(13)] ?: Int.MAX_VALUE) to task
+                if (residual == null || residual(task)) found += (position[rows.getLong(TaskRows.COLUMN_COUNT)] ?: Int.MAX_VALUE) to task
             }
         }
 

@@ -2,6 +2,7 @@ package com.tasklane.ui.toolwindow
 
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionPlaces
+import com.intellij.openapi.components.service
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.keymap.KeymapUtil
 import com.intellij.openapi.options.Configurable
@@ -111,7 +112,8 @@ internal object FirstSteps {
      * lo mismo que *New Task*.
      */
     private fun fromHere(project: Project, owner: JComponent, event: ActionEvent) {
-        val editor = FileEditorManager.getInstance(project).selectedTextEditor
+        // The service and not `getInstance`: compiled against 2026.3 it goes through a companion 2026.1 lacks.
+        val editor = project.service<FileEditorManager>().selectedTextEditor
         if (editor != null && !editor.isDisposed && editor.component.isShowing) {
             run(FROM_HERE, editor.contentComponent, event)
             return

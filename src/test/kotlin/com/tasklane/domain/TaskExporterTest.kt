@@ -30,6 +30,28 @@ class TaskExporterTest {
         )
 
     @Test
+    fun `nested tasks retain their own state and indentation in text exports`() {
+        val text = buildString {
+            val stream = TaskExporter.Stream(this, config, ExportFormat.MARKDOWN)
+            stream.section(null)
+            stream.task(task("parent", state = TasklaneConfig.TODO))
+            stream.task(task("child"), 1)
+        }
+        assertEquals("- [ ] parent\n  - [x] child\n", text)
+    }
+
+    @Test
+    fun `daily reports still show a nested child's state`() {
+        val text = buildString {
+            val stream = TaskExporter.Stream(this, config, ExportFormat.MARKDOWN)
+            stream.section("Done", LocalDate.of(2026, 9, 13))
+            stream.task(task("parent", state = TasklaneConfig.TODO))
+            stream.task(task("done child"), 1)
+        }
+        assertEquals("## 2026-09-13\n\n1. parent\n  - [x] done child\n", text)
+    }
+
+    @Test
     fun `el criterio de la Fase 5 - Done a Today es una lista de guiones`() {
         val text = TaskExporter.export(
             heading = "Done · Today",

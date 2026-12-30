@@ -97,7 +97,9 @@ internal object TaskSchema {
      * no se quedara en su primera línea. Y quien vuelve a una versión anterior es, casi
      * siempre, quien no sabía que existían los rangos.
      */
-    const val VERSION = 1
+    // Hierarchy is user data: older writers do not preserve parent/child invariants.
+    // A version bump makes those plugins open the database read-only instead of corrupting it.
+    const val VERSION = 2
 
     /**
      * «Esta fecha no existe.» Ver la nota 2 de arriba.
@@ -202,7 +204,8 @@ internal object TaskSchema {
           has_image      INTEGER NOT NULL,
           has_anchor     INTEGER NOT NULL,
           has_tag        INTEGER NOT NULL,
-          extra          TEXT    NOT NULL
+          extra          TEXT    NOT NULL,
+          parent_id      TEXT    NOT NULL DEFAULT ''
         )
         """,
         "CREATE UNIQUE INDEX IF NOT EXISTS task_by_id ON task(id)",
@@ -413,6 +416,86 @@ internal object TaskSchema {
         """,
     )
 
+    /** Child counts support root-only state tabs without scanning every task on repaint. */
+    val HIERARCHY_DDL = listOf(
+        """CREATE TABLE IF NOT EXISTS hierarchy_counter (
+            repo TEXT NOT NULL, state TEXT NOT NULL,
+            n INTEGER NOT NULL, n_open INTEGER NOT NULL, n_marked INTEGER NOT NULL,
+            PRIMARY KEY (repo, state)
+        )""",
+        """CREATE INDEX IF NOT EXISTS task_by_parent_order
+            ON task(parent_id, bookmarked DESC, priority_rank DESC, updated_at DESC, id DESC)""",
+        """CREATE TRIGGER IF NOT EXISTS hierarchy_counter_insert AFTER INSERT ON task
+            WHEN NEW.parent_id <> '' BEGIN
+                INSERT INTO hierarchy_counter(repo, state, n, n_open, n_marked)
+                VALUES (NEW.repo, NEW.state, 1, CASE WHEN NEW.completed_at = $NO_DATE THEN 1 ELSE 0 END, NEW.bookmarked)
+                ON CONFLICT(repo, state) DO UPDATE SET n = n + 1,
+                    n_open = n_open + excluded.n_open, n_marked = n_marked + excluded.n_marked;
+            END""",
+        """CREATE TRIGGER IF NOT EXISTS hierarchy_counter_delete AFTER DELETE ON task
+            WHEN OLD.parent_id <> '' BEGIN
+                UPDATE hierarchy_counter SET n = n - 1,
+                    n_open = n_open - CASE WHEN OLD.completed_at = $NO_DATE THEN 1 ELSE 0 END,
+                    n_marked = n_marked - OLD.bookmarked
+                WHERE repo = OLD.repo AND state = OLD.state;
+                DELETE FROM hierarchy_counter WHERE repo = OLD.repo AND state = OLD.state AND n = 0;
+            END""",
+        """CREATE TRIGGER IF NOT EXISTS hierarchy_counter_update
+            AFTER UPDATE OF repo, state, completed_at, bookmarked, parent_id ON task
+            WHEN OLD.parent_id <> '' OR NEW.parent_id <> '' BEGIN
+                UPDATE hierarchy_counter SET n = n - 1,
+                    n_open = n_open - CASE WHEN OLD.completed_at = $NO_DATE THEN 1 ELSE 0 END,
+                    n_marked = n_marked - OLD.bookmarked
+                WHERE OLD.parent_id <> '' AND repo = OLD.repo AND state = OLD.state;
+                DELETE FROM hierarchy_counter WHERE OLD.parent_id <> '' AND repo = OLD.repo AND state = OLD.state AND n = 0;
+                INSERT INTO hierarchy_counter(repo, state, n, n_open, n_marked)
+                SELECT NEW.repo, NEW.state, 1,
+                    CASE WHEN NEW.completed_at = $NO_DATE THEN 1 ELSE 0 END, NEW.bookmarked
+                WHERE NEW.parent_id <> ''
+                ON CONFLICT(repo, state) DO UPDATE SET n = n + 1,
+                    n_open = n_open + excluded.n_open, n_marked = n_marked + excluded.n_marked;
+            END""",
+    )
+
+    /** Per-parent progress counts use terminal states, not the historical completion date. */
+    val CHILD_PROGRESS_DDL = listOf(
+        """CREATE TABLE IF NOT EXISTS child_progress (
+            parent_id TEXT NOT NULL PRIMARY KEY, n INTEGER NOT NULL, n_done INTEGER NOT NULL
+        )""",
+        """CREATE TRIGGER IF NOT EXISTS child_progress_insert AFTER INSERT ON task
+            WHEN NEW.parent_id <> '' BEGIN
+                INSERT INTO child_progress(parent_id, n, n_done) VALUES (NEW.parent_id, 1, NEW.state_terminal)
+                ON CONFLICT(parent_id) DO UPDATE SET n = n + 1, n_done = n_done + excluded.n_done;
+            END""",
+        """CREATE TRIGGER IF NOT EXISTS child_progress_delete AFTER DELETE ON task
+            WHEN OLD.parent_id <> '' BEGIN
+                UPDATE child_progress SET n = n - 1, n_done = n_done - OLD.state_terminal
+                WHERE parent_id = OLD.parent_id;
+                DELETE FROM child_progress WHERE parent_id = OLD.parent_id AND n = 0;
+            END""",
+        """CREATE TRIGGER IF NOT EXISTS child_progress_update AFTER UPDATE OF parent_id, state_terminal ON task
+            WHEN OLD.parent_id <> '' OR NEW.parent_id <> '' BEGIN
+                UPDATE child_progress SET n = n - 1, n_done = n_done - OLD.state_terminal
+                WHERE OLD.parent_id <> '' AND parent_id = OLD.parent_id;
+                DELETE FROM child_progress WHERE OLD.parent_id <> '' AND parent_id = OLD.parent_id AND n = 0;
+                INSERT INTO child_progress(parent_id, n, n_done)
+                SELECT NEW.parent_id, 1, NEW.state_terminal WHERE NEW.parent_id <> ''
+                ON CONFLICT(parent_id) DO UPDATE SET n = n + 1, n_done = n_done + excluded.n_done;
+            END""",
+    )
+
+    val CHILD_PROGRESS_RECOUNT = """
+        INSERT INTO child_progress(parent_id, n, n_done)
+        SELECT parent_id, count(*), sum(state_terminal) FROM task WHERE parent_id <> '' GROUP BY parent_id
+    """
+
+    val HIERARCHY_RECOUNT = """
+        INSERT INTO hierarchy_counter(repo, state, n, n_open, n_marked)
+        SELECT repo, state, count(*),
+               sum(CASE WHEN completed_at = $NO_DATE THEN 1 ELSE 0 END), sum(bookmarked)
+        FROM task WHERE parent_id <> '' GROUP BY repo, state
+    """
+
     /**
      * Las columnas que se añadieron a una tabla **después** de crearla, con su
      * `ALTER TABLE`: tabla, columna y la sentencia. [DDL] ya las trae para una base nueva;
@@ -422,6 +505,7 @@ internal object TaskSchema {
      * nombrar la columna, y tiene que poder seguir haciéndolo. Ver la nota de [VERSION].
      */
     val COLUMNS: List<Triple<String, String, String>> = listOf(
+        Triple("task", "parent_id", "ALTER TABLE task ADD COLUMN parent_id TEXT NOT NULL DEFAULT ''"),
         // 2.15.0: anclas que abarcan un bloque de líneas. Cero es el ancla de una línea.
         Triple("anchor", "span", "ALTER TABLE anchor ADD COLUMN span INTEGER NOT NULL DEFAULT 0"),
     )

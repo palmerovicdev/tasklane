@@ -56,13 +56,16 @@ class TaskCsvWriter(
         row(COLUMNS)
     }
 
-    fun task(task: Task) {
+    fun task(task: Task) = task(task, 0)
+
+    fun task(task: Task, depth: Int) {
+        require(depth >= 0)
         begin()
         val state = config.state(task.stateId)
         val priority = config.priority(task.priorityId)
         row(
             listOf(
-                task.title,
+                if (depth == 0) task.title else "  ".repeat(depth) + "↳ " + task.title,
                 TaskExporter.detailOf(task).joinToString("\n"),
                 state?.name ?: task.stateId.value,
                 priority?.name ?: task.priorityId.value,

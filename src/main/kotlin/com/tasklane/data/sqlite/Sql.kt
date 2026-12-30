@@ -1,6 +1,7 @@
 package com.tasklane.data.sqlite
 
 import org.sqlite.SQLiteConfig
+import org.sqlite.SQLiteException
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.PreparedStatement
@@ -45,10 +46,17 @@ import java.util.concurrent.locks.ReentrantLock
  * **Bloqueante.** Todo lo de aquí va fuera del EDT salvo las páginas de la lista, que son
  * un salto de índice y cincuenta filas — ver `SqlitePager`.
  */
-internal class Sql(file: Path, readOnly: Boolean = false, private val signal: CorruptionSignal? = null) : AutoCloseable {
+internal class Sql(
+    file: Path,
+    private val readOnly: Boolean = false,
+    private val signal: CorruptionSignal? = null,
+) : AutoCloseable {
 
     val connection: Connection = SQLiteConfig()
-        .apply { setReadOnly(readOnly) }
+        .apply {
+            setReadOnly(readOnly)
+            busyTimeout = BUSY_TIMEOUT_MS
+        }
         // `createConnection` y no `DriverManager`: el gestor de JDBC busca el driver con el
         // classloader de quien llama, y en un plugin ése no es el que tiene el driver.
         .createConnection("jdbc:sqlite:${file.toAbsolutePath()}")
@@ -75,6 +83,16 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
      * transacción, que es lo que el módulo de la plataforma hacía con su propio cerrojo.
      */
     private val lock = ReentrantLock()
+
+    /** True only while the current thread owns this connection's transaction. */
+    val inTransaction: Boolean get() = lock.isHeldByCurrentThread
+
+    /**
+     * Cuántas transacciones ha abierto esta conexión. Distingue la de ahora de la anterior: lo
+     * que se leyó en otra pudo cambiarlo otro programa. Sólo vale dentro de una.
+     */
+    var transactions: Long = 0
+        private set
 
     fun execute(sql: String) = locked {
         val statement = connection.createStatement()
@@ -111,6 +129,19 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
         }
     }
 
+    /**
+     * Como [first], pero **sin esperar**: si otro hilo tiene la conexión, `null`. Para lo que se
+     * pregunta cada poco y puede dejarlo para la vez siguiente.
+     */
+    fun <T : Any> firstIfIdle(sql: String, read: (Row) -> T): T? {
+        if (!lock.tryLock()) return null
+        return try {
+            first(sql, read = read)
+        } finally {
+            lock.unlock()
+        }
+    }
+
     /** `SELECT count(*)` y parientes: una fila, una columna, un entero. */
     fun count(sql: String, vararg params: Any): Int =
         first(sql, *params) { it.getInt(0) } ?: 0
@@ -135,23 +166,64 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
      * Con `BEGIN` y `COMMIT` escritos y no con `setAutoCommit(false)`: el driver, en ese
      * modo, abre otra transacción nada más confirmar, y una conexión que siempre tiene una
      * abierta es una conexión que sujeta el diario.
+     *
+     * **La de una conexión que escribe reserva la base desde el principio**, con
+     * `BEGIN IMMEDIATE`: otro programa puede tener abierto el mismo fichero —la versión de
+     * terminal—, y todo aquí es leer, planificar y escribir. Con un `BEGIN` a secas, lo que
+     * el otro confirmara entre la lectura y la escritura haría fallar la escritura con
+     * `SQLITE_BUSY_SNAPSHOT`, que ninguna espera arregla. La de una conexión de lectura es
+     * una foto —exportar, copiar—: no reserva nada, ni espera a quien escribe.
      */
-    fun <T> transaction(block: () -> T): T {
+    fun <T> transaction(block: () -> T): T = transaction(immediate = !readOnly, block)
+
+    /**
+     * @param immediate `false` sólo para quien casi nunca acaba escribiendo y no debe esperar
+     *   por ello: ver `TaskDb.create`.
+     */
+    fun <T> transaction(immediate: Boolean, block: () -> T): T {
         lock.lock()
         try {
             if (lock.holdCount > 1) return block()
-            execute("BEGIN")
-            val result = try {
-                block()
-            } catch (e: Throwable) {
-                runCatching { execute("ROLLBACK") }
-                throw e
-            }
-            execute("COMMIT")
-            return result
+            return begin(immediate, block)
         } finally {
             lock.unlock()
         }
+    }
+
+    /**
+     * Una transacción que escribe, **sin esperar a nadie**: `null`, y no hizo nada, si otro hilo
+     * tiene la conexión u otro programa la base. Para lo que se puede dejar para luego: esperar
+     * con la conexión cogida haría esperar también al comando que llegue detrás.
+     */
+    fun <T : Any> transactionIfFree(block: () -> T): T? {
+        if (!lock.tryLock()) return null
+        try {
+            if (lock.holdCount > 1) return block()
+            execute("PRAGMA busy_timeout = 0")
+            return try {
+                begin(immediate = true, block)
+            } catch (e: Exception) {
+                if (isBusy(e)) null else throw e
+            } finally {
+                execute("PRAGMA busy_timeout = $BUSY_TIMEOUT_MS")
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Con [lock] ya cogido y sin otra transacción abierta. */
+    private fun <T> begin(immediate: Boolean, block: () -> T): T {
+        execute(if (immediate) "BEGIN IMMEDIATE" else "BEGIN")
+        transactions++
+        val result = try {
+            block()
+        } catch (e: Throwable) {
+            runCatching { execute("ROLLBACK") }
+            throw e
+        }
+        execute("COMMIT")
+        return result
     }
 
     /**
@@ -228,6 +300,23 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
          * SQLite sabe aprovechar.
          */
         const val MAX_VARIABLES = 500
+
+        /**
+         * Cuánto se espera a que **otro programa** suelte la base antes de darse por vencido
+         * con `SQLITE_BUSY`.
+         *
+         * Es la espera que el driver trae de fábrica, y está escrita porque ahora decide algo:
+         * un gesto suelto —marcar, mover, guardar el diálogo— se aplica **en el EDT**, ver
+         * `TaskService.apply`, así que esto es también lo más que se congela el IDE. Por
+         * debajo de los cinco segundos con los que la plataforma lo da por colgado, y muy por
+         * encima de lo que dura un comando del otro lado, que son milisegundos. Lo que lo
+         * agota es una importación larga, y entonces se avisa y no se pierde la base.
+         */
+        const val BUSY_TIMEOUT_MS = 3_000
+
+        /** ¿Es este fallo que **otro programa** tenía la base reservada, y no uno nuestro? */
+        fun isBusy(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(8)
+            .any { (it as? SQLiteException)?.resultCode?.name.orEmpty().startsWith("SQLITE_BUSY") }
     }
 }
 

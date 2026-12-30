@@ -7,6 +7,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.wm.StatusBar
 import com.tasklane.data.sqlite.ImportMerge
+import com.tasklane.data.sqlite.HierarchyViolation
 import com.tasklane.data.sqlite.StoreRecovery
 import com.tasklane.data.store.LoadAlert
 import com.tasklane.domain.query.TaskQuery
@@ -34,6 +35,8 @@ import com.tasklane.data.config.TasklaneConfigService
 import com.tasklane.data.config.TasklaneWorkspaceService
 import com.tasklane.data.sqlite.Fts5Index
 import com.tasklane.data.sqlite.RepoSnapshot
+import com.tasklane.data.sqlite.RemovalMarks
+import com.tasklane.data.sqlite.Sql
 import com.tasklane.data.sqlite.SqlitePager
 import com.tasklane.data.sqlite.StoreMaintenance
 import com.tasklane.data.sqlite.TaskDb
@@ -63,6 +66,7 @@ import com.tasklane.domain.model.TagCount
 import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskFilter
 import com.tasklane.domain.model.TaskId
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.model.TasklaneSnapshot
 import com.tasklane.paging.MemoryPager
 import com.tasklane.paging.PageQuery
@@ -70,9 +74,14 @@ import com.tasklane.search.LinearScanIndex
 import com.tasklane.search.TaskSearchIndex
 import com.tasklane.paging.TaskPager
 import com.tasklane.repo.RepositoryRegistry
+import java.util.concurrent.CompletableFuture
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlin.coroutines.startCoroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -80,7 +89,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -88,6 +96,7 @@ import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Punto único de mutación del modelo y única capa que habla con el almacén.
@@ -149,6 +158,10 @@ class TaskService(
 
     @Volatile
     private var store: TaskStore? = db?.let(::TaskStore)
+
+    /** Lo que se le dice al otro programa sobre los repositorios que se quitan. */
+    @Volatile
+    private var marks: RemovalMarks? = store?.let(::RemovalMarks)
 
     /** La base se está recuperando (§6.2): nada se escribe hasta que termine. */
     @Volatile
@@ -217,6 +230,14 @@ class TaskService(
     internal val anchorsWritten: SharedFlow<Set<String>> = _anchorsWritten.asSharedFlow()
 
     /**
+     * Sube cada vez que otro programa escribe en la base. Para quien no pregunta a la base en
+     * cada repintado y necesita saber que algo cambió **sin pasar por un comando**: las anclas
+     * nuevas, que [anchorsWritten] no puede decir. Lo demás mira [snapshot]. Ver [watchOutside].
+     */
+    private val _changedOutside = MutableStateFlow(0L)
+    internal val changedOutside: StateFlow<Long> = _changedOutside.asStateFlow()
+
+    /**
      * Lo que acaba de añadir un gesto de la persona: anclas y capturas nuevas (P35). Lo
      * escuchan los *Got It* de la primera vez, el del ancla en el editor y el de la captura
      * en la tarjeta. Sale del mismo [Change] que `⌘Z`, así que lo del agente por MCP no pasa.
@@ -254,6 +275,7 @@ class TaskService(
         // hace el mantenimiento en segundo plano. Apuntado en la base y no en memoria
         // para que una comprobación que no llegue a terminar se repita.
         val store = store
+        db?.let(::watchDamage)
         if (db?.dirty == true && store != null && !store.readOnly) {
             runCatching { store.write { store.saveChore(StoreMaintenance.INTEGRITY_PENDING, nowMillis(), 0) } }
                 .onFailure { thisLogger().warn("Tasklane: no se pudo apuntar la comprobación de la base", it) }
@@ -266,11 +288,58 @@ class TaskService(
         // La configuración entra en el modelo como un comando más. El primer valor
         // que emite el StateFlow es el que ya se sembró arriba, así que es inocuo.
         scope.launch { configService.config.collect { apply(TaskCommand.ConfigChanged(it)) } }
+        // Lo que una versión anterior aparcó y ya tiene sitio —las notas, que aquélla no
+        // conoce (3.0.0)— vuelve al arrancar. Sin nada aparcado es una consulta al índice
+        // parcial `task_parked` y no escribe nada.
+        scope.launch(Dispatchers.IO) { apply(TaskCommand.Unpark, undoable = false) }
         scope.launch(Dispatchers.IO) {
             registry.repositories.collect { repositories ->
                 apply(TaskCommand.RepositoriesChanged(repositories))
                 importPending()
             }
+        }
+        scope.launch(Dispatchers.IO) { watchOutside() }
+    }
+
+    /** Hay ajustes de `tasklane.xml` sin aplicar a las filas porque la base estaba ocupada. */
+    @Volatile
+    private var configPending = false
+
+    /**
+     * Mira cada poco si otro programa —la versión de terminal— escribió en la base, y entonces
+     * repinta. Vive lo que el proyecto abierto. Preguntando y no por un aviso del sistema de
+     * ficheros porque el diario de WAL también lo escribe el propio IDE, y sólo SQLite sabe de
+     * quién es cada cambio: ver [TaskDb.changedOutside].
+     *
+     * Con subir la revisión basta para la lista, la búsqueda, la barra de estado y las marcas
+     * del editor, que vuelven a preguntar. El catálogo no la mira y hay que decírselo: conserva
+     * un repositorio que ya no se detecta sólo mientras le queden tareas.
+     *
+     * De paso termina lo que al otro programa le quedó por decir porque tenía la base ocupada:
+     * ver [RemovalMarks.retire].
+     */
+    private suspend fun watchOutside() {
+        var failing = false
+        while (true) {
+            delay(OUTSIDE_PERIOD)
+            val changed = try {
+                if (!damaged) marks?.retire(nowMillis())
+                if (configPending && store?.isFree() == true) {
+                    configPending = false
+                    apply(TaskCommand.ConfigChanged(configService.config.value))
+                }
+                (db?.changedOutside() == true).also { failing = false }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // Una vez y no cada segundo: lo que haga falta decir lo dice quien lee o escribe.
+                if (!failing) thisLogger().warn("Tasklane: no se pudo mirar si la base cambió por fuera", e)
+                failing = true
+                false
+            }
+            if (!changed) continue
+            refreshView()
+            _changedOutside.value++
+            registry.refresh()
         }
     }
 
@@ -287,8 +356,10 @@ class TaskService(
      * agente por detrás. Deshacer lo propio respeta lo del agente: ver
      * [TaskCommand.Revert].
      */
-    fun apply(command: TaskCommand, undoable: Boolean = true) = metrics.time(TasklaneMetrics.Op.COMMAND) {
-        synchronized(gate) { applyLocked(command, onChange = if (undoable) recorder(command) else null) }
+    fun apply(command: TaskCommand, undoable: Boolean = true) {
+        metrics.time(TasklaneMetrics.Op.COMMAND) {
+            synchronized(gate) { applyLocked(command, onChange = if (undoable) recorder(command) else null) }
+        }
     }
 
     /**
@@ -305,8 +376,16 @@ class TaskService(
      *
      * Lo que se aplica es [TaskCommand.Batch], así que la semántica es la de los comandos
      * sueltos por construcción.
+     *
+     * @param wait para quien no puede dar por hecho que se guardó, que es el diálogo de una
+     *   tarea: lo que iría en segundo plano se espera, con la misma barra pero delante, y
+     *   cancelar también es no haber guardado.
+     * @return si se aplicó. `false` si no se pudo —la base ocupada por otro programa, la
+     *   jerarquía, un repositorio en solo lectura—, y entonces no cambió nada. De lo que se fue
+     *   a segundo plano no se sabe todavía, y es `true`.
      */
-    fun applyAll(commands: List<RepoScoped>) = applyAll(commands) { command -> recorder(command) }
+    fun applyAll(commands: List<RepoScoped>, wait: Boolean = false): Boolean =
+        applyAll(commands, wait) { command -> recorder(command) }
 
     /**
      * Borra estas tareas y ofrece **deshacerlo** (2.9.0): un aviso con *Undo*, y `⌘Z` en
@@ -318,48 +397,59 @@ class TaskService(
      * lote cuenta filas, que es lo que decide si cabe en el gesto o va en segundo plano.
      */
     fun delete(tasks: List<Task>) {
-        applyAll(tasks.map { TaskCommand.Delete(it.repo, listOf(it.id)) }) { command ->
+        applyAll(tasks.map { TaskCommand.Delete(it.repo, listOf(it.id)) }, wait = false) { command ->
             { change -> record(command, change)?.let(::offerUndo) ?: notifyForGood(change) }
         }
     }
 
     /** @param onChange qué hacer con lo que cambió el comando que al final se aplica. */
-    private fun applyAll(commands: List<RepoScoped>, onChange: (TaskCommand) -> ((Change) -> Unit)?) {
-        when {
-            commands.isEmpty() -> return
-            commands.size <= BULK_INLINE -> metrics.time(TasklaneMetrics.Op.COMMAND) {
+    private fun applyAll(commands: List<RepoScoped>, wait: Boolean, onChange: (TaskCommand) -> ((Change) -> Unit)?): Boolean {
+        if (commands.isEmpty()) return true
+        if (commands.size <= BULK_INLINE) {
+            return metrics.time(TasklaneMetrics.Op.COMMAND) {
                 val command = commands.singleOrNull() ?: TaskCommand.Batch(commands)
                 synchronized(gate) { applyLocked(command, onChange = onChange(command)) }
             }
-            else -> ProgressManager.getInstance().run(
-                object : ProgressTask.Backgroundable(
-                    project,
-                    TasklaneBundle.message("bulk.progress", commands.size),
-                    true,
-                ) {
-                    override fun run(indicator: ProgressIndicator) {
-                        indicator.isIndeterminate = false
-                        metrics.time(TasklaneMetrics.Op.COMMAND) {
-                            synchronized(gate) {
-                                // La caché grande: una transacción de miles de filas
-                                // repartidas por todos los índices. Medido sobre 100.000
-                                // tareas, dos mil filas pasan de 965 ms a 739.
-                                val command = TaskCommand.Batch(commands)
-                                inBulk {
-                                    applyLocked(
-                                        command,
-                                        { done, total ->
-                                            indicator.checkCanceled()
-                                            indicator.fraction = done.toDouble() / total.coerceAtLeast(1)
-                                        },
-                                        onChange(command),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
+        }
+        val title = TasklaneBundle.message("bulk.progress", commands.size)
+        if (wait) {
+            var applied = false
+            ProgressManager.getInstance().runProcessWithProgressSynchronously(
+                { applied = applyBulk(commands, ProgressManager.getInstance().progressIndicator, onChange) },
+                title,
+                true,
+                project,
             )
+            return applied
+        }
+        ProgressManager.getInstance().run(
+            object : ProgressTask.Backgroundable(project, title, true) {
+                override fun run(indicator: ProgressIndicator) {
+                    applyBulk(commands, indicator, onChange)
+                }
+            },
+        )
+        return true
+    }
+
+    private fun applyBulk(commands: List<RepoScoped>, indicator: ProgressIndicator, onChange: (TaskCommand) -> ((Change) -> Unit)?): Boolean {
+        indicator.isIndeterminate = false
+        return metrics.time(TasklaneMetrics.Op.COMMAND) {
+            synchronized(gate) {
+                // La caché grande: una transacción de miles de filas repartidas por todos los
+                // índices. Medido sobre 100.000 tareas, dos mil filas pasan de 965 ms a 739.
+                val command = TaskCommand.Batch(commands)
+                inBulk {
+                    applyLocked(
+                        command,
+                        { done, total ->
+                            indicator.checkCanceled()
+                            indicator.fraction = done.toDouble() / total.coerceAtLeast(1)
+                        },
+                        onChange = onChange(command),
+                    )
+                }
+            }
         }
     }
 
@@ -424,7 +514,7 @@ class TaskService(
                                                     (before + done).toDouble() / total.coerceAtLeast(1)
                                             },
                                         ) { batch ->
-                                            if (overflow || gone.size + batch.size > UNDO_LIMIT) {
+                                            if (overflow || batch.incomplete || gone.size + batch.size > UNDO_LIMIT) {
                                                 overflow = true
                                                 gone = Change.NONE
                                             } else {
@@ -443,7 +533,7 @@ class TaskService(
                 override fun onFinished() {
                     if (overflow) {
                         history.forget(repos + _snapshot.value.activeRepo)
-                        notifyForGood(total, deleted = true)
+                        if (total > UNDO_LIMIT) notifyForGood(total, deleted = true) else notifyIncompleteUndo()
                     } else if (!gone.isEmpty) {
                         record(null, gone)?.let(::offerUndo)
                     }
@@ -532,14 +622,25 @@ class TaskService(
         notice.get()?.takeIf { it.step === step }?.let { if (notice.compareAndSet(it, null)) it.notification.expire() }
         val command = TaskCommand.Revert(step.change)
         var reverted = false
+        var rejected = false
         val keep: (Change) -> Unit = { inverse ->
             reverted = true
             val back = UndoHistory.Step(inverse, step.label, step.repos)
             if (redoing) history.redone(back) else history.undone(back)
+            if (inverse.incomplete) notifyForGood(inverse)
+        }
+        fun finish() {
+            if (rejected) {
+                if (redoing) history.undone(step) else history.redone(step)
+            } else {
+                tell(step.label, redoing, reverted)
+            }
         }
         if (step.change.size <= BULK_INLINE) {
-            metrics.time(TasklaneMetrics.Op.COMMAND) { synchronized(gate) { applyLocked(command, onChange = keep) } }
-            tell(step.label, redoing, reverted)
+            metrics.time(TasklaneMetrics.Op.COMMAND) {
+                synchronized(gate) { applyLocked(command, onChange = keep, onRejected = { rejected = true }) }
+            }
+            finish()
             return
         }
         ProgressManager.getInstance().run(
@@ -550,11 +651,13 @@ class TaskService(
             ) {
                 override fun run(indicator: ProgressIndicator) {
                     metrics.time(TasklaneMetrics.Op.COMMAND) {
-                        synchronized(gate) { inBulk { applyLocked(command, onChange = keep) } }
+                        synchronized(gate) {
+                            inBulk { applyLocked(command, onChange = keep, onRejected = { rejected = true }) }
+                        }
                     }
                 }
 
-                override fun onFinished() = tell(step.label, redoing, reverted)
+                override fun onFinished() = finish()
             },
         )
     }
@@ -584,7 +687,7 @@ class TaskService(
      * Tasklane habla del repositorio activo, y un aviso que no lo nombra obliga a adivinar.
      */
     private fun offerUndo(step: UndoHistory.Step) {
-        val count = step.change.rows.size
+        val count = step.change.rows.count { it.before != null && it.after == null }
         val content = step.change.repos.singleOrNull()?.let { repo ->
             TasklaneBundle.message("undo.deleted.repo", count, displayName(repo))
         } ?: TasklaneBundle.message("undo.deleted", count)
@@ -602,7 +705,17 @@ class TaskService(
     }
 
     /** Un gesto demasiado grande para guardarlo: se dice, en vez de callar que no hay vuelta. */
-    private fun notifyForGood(change: Change) = notifyForGood(change.size, deleted = change.rows.all { it.after == null })
+    private fun notifyForGood(change: Change) {
+        if (change.incomplete) notifyIncompleteUndo()
+        else notifyForGood(change.size, deleted = change.rows.all { it.after == null })
+    }
+
+    private fun notifyIncompleteUndo() {
+        notice.getAndSet(null)?.notification?.expire()
+        NotificationGroupManager.getInstance().getNotificationGroup(NOTIFICATION_GROUP)
+            .createNotification(TasklaneBundle.message("undo.tooMany.hierarchy", UNDO_LIMIT), NotificationType.INFORMATION)
+            .notify(project)
+    }
 
     private fun notifyForGood(count: Int, deleted: Boolean) {
         notice.getAndSet(null)?.notification?.expire()
@@ -626,23 +739,27 @@ class TaskService(
      *   borrado, desde la 2.9.0). Lo de antes se lee dentro de la misma transacción que lo
      *   escribe, así que no hay una versión intermedia de la tarea que pueda colarse entre
      *   leerla y cambiarla. `null` es no guardar nada, y entonces no cuesta nada.
+     * @return si [command] quedó aplicado, aunque no hubiera nada que cambiar.
      */
     private fun applyLocked(
         command: TaskCommand,
         progress: (Int, Int) -> Unit = { _, _ -> },
+        onRejected: (() -> Unit)? = null,
         onChange: ((Change) -> Unit)? = null,
-    ) {
+    ): Boolean {
         val before = _snapshot.value
         val view = reducer.view(before, command)
         val store = store
+        val viewOnly = reducer.isViewOnly(before.config, command)
 
-        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command)) {
+        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command) || viewOnly) {
             if (view !== before) _snapshot.value = view
-            return
+            return viewOnly
         }
 
         val repo = (command as? RepoScoped)?.repo ?: before.activeRepo
         var change = Change.NONE
+        var failed = false
         var anchored: Set<String> = emptySet()
 
         // Leer el sujeto, planificar y escribir, todo dentro de la misma transacción.
@@ -659,8 +776,12 @@ class TaskService(
                         // almacén compararía la configuración consigo misma y no
                         // recolocaría nada.
                         config = before.config,
-                        tasks = store.tasks(reducer.targetsOf(command)),
-                        nextOrder = { store.nextOrder(repo) },
+                        tasks = reducer.targetsOf(command).let { if (command is TaskCommand.Revert) store.around(it) else store.tasks(it) },
+                        // A Batch has no repository of its own, but the task it creates does.
+                        nextOrder = {
+                            val created = (command as? TaskCommand.Batch)?.commands?.firstOrNull { it is TaskCommand.Create }
+                            store.nextOrder(created?.repo ?: repo)
+                        },
                     )
                     val plan = reducer.plan(subject, command)
                     if (onChange != null) {
@@ -671,7 +792,11 @@ class TaskService(
                                 TaskCommand.Move(place.repo, place.id, above, below)
                             }
                         }
-                        change = Change.of(subject.tasks, plan.mutations, moves)
+                        val deleted = plan.mutations.filterIsInstance<Mutation.Delete>().flatMap { it.ids }.toSet()
+                        val children = store.childrenOf(deleted, UNDO_LIMIT + 1)
+                        change = Change.of(subject.tasks, plan.mutations, moves).withDetachedChildren(
+                            children, deleted, incomplete = children.size > UNDO_LIMIT,
+                        )
                     }
                     anchored = plan.mutations.asSequence()
                         .filterIsInstance<Mutation.Upsert>()
@@ -685,16 +810,53 @@ class TaskService(
                 // ya se deshizo y la barra ya dice que se canceló. Avisar de un error aquí
                 // sería decirle al usuario que se perdió algo que él mismo pidió deshacer.
                 if (e is ControlFlowException || e is CancellationException) throw e
-                report(e)
+                failed = true
+                val pulled = command is TaskCommand.ConfigChanged && e !is HierarchyViolation &&
+                    configService.cameFromOutside(command.config)
+                if (command is TaskCommand.ConfigChanged) {
+                    if (pulled) configPending = Sql.isBusy(e) else keepConfig(command.config, before.config)
+                }
+                if (e is HierarchyViolation) {
+                    onRejected?.invoke()
+                    notify(TasklaneBundle.message("notification.hierarchy.title"), e.message.orEmpty(), NotificationType.WARNING)
+                } else {
+                    // Otro programa tenía la base: no se escribió nada, y un `⌘Z` que no pudo
+                    // ser sigue en su pila para volver a pedirlo.
+                    if (Sql.isBusy(e)) onRejected?.invoke()
+                    report(
+                        e,
+                        busy = when {
+                            pulled -> "notification.save.busy.settings.outside"
+                            command is TaskCommand.ConfigChanged -> "notification.save.busy.settings"
+                            else -> "notification.save.busy"
+                        },
+                    )
+                }
                 null
             }
         }
 
+        if (failed) return false
         val touched = applied != null && applied.rows > 0
         _snapshot.value = if (touched) view.touched() else view
         applied?.parked?.takeIf { it.count > 0 }?.let(::reportParked)
         if (touched && !change.isEmpty) onChange?.invoke(change)
         if (applied != null && anchored.isNotEmpty()) _anchorsWritten.tryEmit(anchored)
+        return true
+    }
+
+    /**
+     * Unos ajustes que no llegaron a la base **vuelven a como estaban**. Las filas llevan copiado
+     * lo que dicen los estados y las prioridades, y se recolocan comparando con los de antes: con
+     * los nuevos en `tasklane.xml` y las filas sin tocar, la sesión siguiente parte de los nuevos
+     * y no ve nada que recolocar. Salvo que ya haya otros después, que se aplicarán en su turno.
+     *
+     * Sólo los que se cambiaron **aquí**. `tasklane.xml` se comparte con el equipo, y devolver lo
+     * que acaba de traer un `git pull` sería deshacerlo en el fichero: ésos se quedan y se
+     * vuelven a intentar. Ver [configPending].
+     */
+    private fun keepConfig(refused: TasklaneConfig, before: TasklaneConfig) {
+        if (configService.config.value == refused) configService.update(before)
     }
 
     /** Un comando sobre un repositorio abierto en solo lectura no se aplica. */
@@ -729,10 +891,19 @@ class TaskService(
             // Buscando, el universo son los doscientos aciertos que devolvió FTS5, y el
             // alcance ya lo aplicó el índice: si el usuario pidió «todos los
             // repositorios», los de fuera del activo tienen que poder salir.
-            found.active -> MemoryPager(found.tasks, snapshot.config, found, filter, now)
+            found.active -> {
+                val (context, expanded) = HierarchyContext.filtered(found, filter, now, store::tasks)
+                val hierarchy = SqlitePager(db.reader, snapshot.activeRepo, snapshot.config, TaskFilter.ALL, now, detach = db::openReader)
+                MemoryPager(context.tasks, snapshot.config, context, TaskFilter.ALL, now,
+                    hierarchical = true, hierarchySource = hierarchy, openOnSearch = expanded)
+            }
 
-            filter == TaskFilter.OVERDUE ->
-                MemoryPager(store.overdue(snapshot.activeRepo, now), snapshot.config, found, filter, now)
+            filter == TaskFilter.OVERDUE -> {
+                val hierarchy = SqlitePager(db.reader, snapshot.activeRepo, snapshot.config, TaskFilter.ALL, now, detach = db::openReader)
+                val (context, expanded) = HierarchyContext.overdue(store.overdue(snapshot.activeRepo, now), store::tasks)
+                MemoryPager(context.tasks, snapshot.config, context, TaskFilter.ALL, now,
+                    hierarchical = true, hierarchySource = hierarchy, openOnSearch = expanded)
+            }
 
             // `detach` es lo que deja a la exportación congelar la lista: ver
             // `TaskPager.snapshot`.
@@ -746,8 +917,28 @@ class TaskService(
                 now,
                 detach = db::openReader,
                 archivedBefore = archivedBefore,
+                rootsOnly = true,
             )
         }
+    }
+
+    /** Everything under [ids], or only what is still open. The list asks before closing or deleting a parent. */
+    internal fun descendants(ids: Collection<TaskId>, openOnly: Boolean): List<Task> =
+        store?.descendants(ids, openOnly).orEmpty()
+
+    /** The closed tasks among [ids] and everything above them. */
+    internal fun closedLineage(ids: Collection<TaskId>): List<Task> = store?.closedLineage(ids).orEmpty()
+
+    /** From the root down to [id]; empty when it does not exist. */
+    internal fun taskPath(id: TaskId): List<TaskId> {
+        val db = db ?: return emptyList()
+        val snap = _snapshot.value
+        return SqlitePager(db.reader, snap.activeRepo, snap.config, TaskFilter.ALL, Instant.now()).path(id)
+    }
+
+    /** Resolve a task's root in one recursive query for navigation across state tabs. */
+    internal fun rootTask(id: TaskId): Task? {
+        return task(taskPath(id).firstOrNull() ?: return null)
     }
 
     /**
@@ -788,8 +979,22 @@ class TaskService(
         return pager.page(PageQuery(stateId, limit = limit)).items.take(limit) to total
     }
 
+    /** Run an import against one consistent configuration and publish only after commit. */
+    internal fun <T> withAtomicImport(repo: RepoKey, block: (TaskStore, TasklaneConfig) -> T): T = synchronized(gate) {
+        val target = checkNotNull(store) { "Task storage is unavailable." }
+        check(!target.readOnly && !recovering && !damaged && !isReadOnly(repo) && !migrationPending(repo)) { "Task storage is read-only." }
+        val result = target.write { block(target, _snapshot.value.config) }
+        _snapshot.value = _snapshot.value.touched()
+        result
+    }
+
     /** Una tarea por id. La pide la ventana para saber si una petición de enseñar es suya. */
     fun task(id: TaskId): Task? = store?.task(id)
+
+    internal fun hierarchyConfigurationProblem(config: TasklaneConfig, reassign: Map<StateId, StateId>): String? =
+        synchronized(gate) {
+            store?.hierarchyConfigurationProblem(_snapshot.value.config, config, reassign, Instant.now())
+        }
 
     /**
      * ¿Le quedan tareas a este repositorio en la base?
@@ -1122,16 +1327,34 @@ class TaskService(
      * fichero —son minutos con un millón— se borraría sin haber salido. La pestaña ve el
      * repositorio en solo lectura y apaga lo que escribe, que es lo que tiene que ver.
      *
+     * Sólo vale para este IDE, y por eso cabe en el EDT: a los demás se lo dice
+     * [announceRemoval].
+     *
      * @return `false` si ya lo estaba —otra operación en curso, o una base del futuro—, y
      *   entonces no se toca.
      */
     fun beginRemoval(repo: RepoKey): Boolean {
-        if (store?.readOnly != false) return false
-        return readOnly.add(repo)
+        val store = store ?: return false
+        return !store.readOnly && readOnly.add(repo)
+    }
+
+    /**
+     * Se lo dice a quien tenga la misma base abierta desde otro programa, por lo mismo que
+     * [beginRemoval]: antes de exportar, y no antes de borrar. **Bloqueante**, porque la base
+     * puede tenerla el otro: llamar desde una tarea de fondo. Lanza si no se pudo decir —ver
+     * `Sql.isBusy`—, y entonces no se puede seguir. Lo retira [cancelRemoval] o el terminar.
+     */
+    internal fun announceRemoval(repo: RepoKey) {
+        marks?.announce(repo, nowMillis())
+    }
+
+    private fun endRemoval(repo: RepoKey) {
+        marks?.end(repo)
     }
 
     /** Lo devuelve a su estado si la exportación falló o se canceló: no se borró nada. */
     fun cancelRemoval(repo: RepoKey) {
+        endRemoval(repo)
         readOnly -= repo
         synchronized(gate) { _snapshot.value = _snapshot.value.touched() }
     }
@@ -1170,11 +1393,26 @@ class TaskService(
         if (workspace.selectedRepo == repo.value) {
             workspace.selectedRepo = _snapshot.value.activeRepo.value
         }
-        runCatching { runBlocking { files?.delete(repo) { onProgress(Removal.FILES, it) } } }.onFailure { e ->
+        runCatching { blocking { files?.delete(repo) { onProgress(Removal.FILES, it) } } }.onFailure { e ->
             thisLogger().warn("Tasklane: no se pudo borrar el directorio de $repo", e)
         }
+        // Después del directorio: una tarea nueva con capturas las perdería con él. Si algo de
+        // arriba falla, lo retira [cancelRemoval], que es lo que hace entonces quien llama.
+        endRemoval(repo)
         // Sin datos en disco ni en la base, el catálogo deja de conservar la entrada.
         registry.refresh()
+    }
+
+    /**
+     * Waits here for [block], which starts on this thread and is never cancelled.
+     *
+     * Not `runBlocking`: compiled against 2026.3 it becomes a method that the coroutines of 2026.1
+     * and 2026.2 do not have.
+     */
+    private fun <T> blocking(block: suspend () -> T): T {
+        val done = CompletableFuture<Result<T>>()
+        block.startCoroutine(Continuation(EmptyCoroutineContext) { done.complete(it) })
+        return done.get().getOrThrow()
     }
 
     /** En qué va [removeRepo]. */
@@ -1203,6 +1441,7 @@ class TaskService(
         try {
             val store = store ?: return 0
             if (store.readOnly) return 0
+            announceRemoval(repo)
             return forgetTasks(store, repo, onProgress)
         } finally {
             cancelRemoval(repo)
@@ -1403,14 +1642,26 @@ class TaskService(
         )
     }
 
+    /**
+     * Daño visto por CUALQUIER conexión —una lectura de exportar, la búsqueda, el editor—: se
+     * apunta y se ofrece reparar, igual que cuando lo ve una escritura.
+     *
+     * **Aparte y no en el hilo que lo vio**: ése tiene cogida su conexión, y [markDamaged] pide
+     * [gate], que puede tener un comando que está esperando justo esa conexión.
+     */
+    private fun watchDamage(opened: TaskDb) {
+        opened.corruption.listener = { error ->
+            scope.launch(Dispatchers.IO) { markDamaged(error.message ?: error.javaClass.simpleName) }
+        }
+    }
+
     /** Pone una base ya abierta y sana en el servicio. Una sola vez: ver [db]. */
     private fun bind(opened: TaskDb) {
-        // Daño visto por CUALQUIER conexión —una lectura de exportar, la búsqueda, el editor—:
-        // se apunta y se ofrece reparar, igual que cuando lo ve una escritura.
-        opened.corruption.listener = { markDamaged(it.message ?: it.javaClass.simpleName) }
+        watchDamage(opened)
         synchronized(gate) {
             db = opened
             store = TaskStore(opened)
+            marks = store?.let(::RemovalMarks)
             index.bind(Fts5Index(opened.reader))
             recovering = false
             _snapshot.value = _snapshot.value.touched()
@@ -1546,7 +1797,15 @@ class TaskService(
                         // demás, ni dejar la marca de «importando» puesta para siempre.
                         // Lo ya confirmado sigue confirmado: WAL no deshace tandas.
                         runCatching { importRepo(repo, indicator) }
-                            .onFailure { thisLogger().warn("Tasklane: fallo importando $repo", it) }
+                            .onFailure {
+                                if (it is ControlFlowException || it is CancellationException) throw it
+                                thisLogger().warn("Tasklane: fallo importando $repo", it)
+                                notify(
+                                    TasklaneBundle.message("notification.hierarchy.title"),
+                                    TasklaneBundle.message("migrate.failed", repo.value, it.message.orEmpty()),
+                                    NotificationType.WARNING,
+                                )
+                            }
                     }
                 }
 
@@ -1581,6 +1840,7 @@ class TaskService(
         }
         val result = outcome.result
         val written = outcome.written
+        notifyHierarchyRepairs(outcome.repaired)
 
         when (result) {
             is TasksXmlReader.Result.Done -> {
@@ -1628,13 +1888,18 @@ class TaskService(
         val backup = layout.backupFile(repo)
         var recovered = 0
         if (written == 0 && Files.exists(backup)) {
-            val config = _snapshot.value.config
-            TasksXmlReader.read(backup, repo) { chunk ->
-                store.write {
-                    store.importBatch(chunk, config)
-                    recovered += chunk.size
-                }
+            val outcome = TaskImport.run(store, backup, repo, _snapshot.value.config, ::nowMillis)
+            if (outcome.result is TasksXmlReader.Result.FutureVersion) {
+                readOnly += repo
+                notify(
+                    TasklaneBundle.message("notification.readOnly.title"),
+                    TasklaneBundle.message("notification.readOnly.content", outcome.result.version),
+                    NotificationType.WARNING,
+                )
+                return
             }
+            recovered = outcome.written
+            notifyHierarchyRepairs(outcome.repaired)
         }
         val quarantined = runCatching {
             val target = layout.corruptFile(repo, nowMillis())
@@ -1652,6 +1917,15 @@ class TaskService(
             TasklaneBundle.message("notification.corrupt.title"),
             quarantined?.let { "$head ${TasklaneBundle.message("notification.corrupt.quarantined", it)}" } ?: head,
             NotificationType.ERROR,
+        )
+    }
+
+    private fun notifyHierarchyRepairs(count: Int) {
+        if (count <= 0) return
+        notify(
+            TasklaneBundle.message("notification.hierarchy.title"),
+            TasklaneBundle.message("notification.hierarchy.repaired", count),
+            NotificationType.WARNING,
         )
     }
 
@@ -1697,10 +1971,21 @@ class TaskService(
             .notify(project)
     }
 
-    private fun report(error: Throwable) {
+    private fun report(error: Throwable, busy: String = "notification.save.busy") {
         if (StoreRecovery.isCorruption(error)) {
             thisLogger().warn("Tasklane: la base de tareas falló por daño al escribir", error)
             markDamaged(error.message ?: error.javaClass.simpleName)
+            return
+        }
+        if (Sql.isBusy(error)) {
+            // No es un fallo del plugin ni de la base: la tiene otro programa, por ejemplo la
+            // versión de terminal en mitad de una importación. Ver `Sql.BUSY_TIMEOUT_MS`.
+            thisLogger().warn("Tasklane: otro programa tiene reservada la base de tareas", error)
+            notify(
+                TasklaneBundle.message("notification.save.title"),
+                TasklaneBundle.message(busy),
+                NotificationType.WARNING,
+            )
             return
         }
         thisLogger().error("Tasklane: fallo al escribir en la base de tareas", error)
@@ -1724,6 +2009,9 @@ class TaskService(
 
     companion object {
         const val NOTIFICATION_GROUP = "Tasklane"
+
+        /** Cada cuánto se mira si otro programa escribió en la base. Ver [watchOutside]. */
+        private val OUTSIDE_PERIOD = 1.seconds
 
         /**
          * Hasta cuántas filas se aplica un lote en el acto, sin barra. Ver [applyAll].

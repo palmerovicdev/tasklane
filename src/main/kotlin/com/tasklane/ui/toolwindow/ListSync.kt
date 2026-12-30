@@ -77,6 +77,15 @@ internal class ListSync(private val tree: JTree, private val stateId: StateId) {
 
     private val windows = HashMap<GroupKey?, Window>()
 
+    private val openTasks = mutableSetOf<TaskId>()
+    private val childSizes = HashMap<TaskId, Int>()
+    private val preferredChildren = HashMap<TaskId, TaskId>()
+    private var lastSuggested = emptySet<TaskId>()
+
+    fun toggledTask(id: TaskId, expanded: Boolean) {
+        if (expanded) openTasks += id else openTasks -= id
+    }
+
     /** Cuántas cabeceras hay puestas. Agrupando por etiqueta también hay que paginarlas. */
     private var groupsShown = GROUP_PAGE
 
@@ -148,12 +157,17 @@ internal class ListSync(private val tree: JTree, private val stateId: StateId) {
     fun sync(): Int {
         syncing = true
         try {
-            if (outline.isEmpty()) {
-                val touched = TreeSync.sync(model, root, rowsOf(null))
-                expandRoot()
-                return touched
+            val suggested = pager.suggestedExpansion()
+            if (suggested != lastSuggested) {
+                openTasks += suggested
+                lastSuggested = suggested
             }
-            return syncGroups()
+            val touched = if (outline.isEmpty()) {
+                TreeSync.sync(model, root, rowsOf(null)).also { expandRoot() }
+            } else {
+                syncGroups()
+            }
+            return touched + syncHierarchy()
         } finally {
             syncing = false
         }
@@ -201,9 +215,42 @@ internal class ListSync(private val tree: JTree, private val stateId: StateId) {
         // El «no queda nada» es de un grupo que existe y está vacío —«hoy»—, no de una
         // ventana que empieza más abajo de donde hay filas.
         if (group != null && page.items.isEmpty() && page.before == null) rows += Row.OfEmpty(emptyText)
-        page.items.mapTo(rows) { Row.OfTask(it, terminal) }
+        val progress = pager.childProgress(page.items.map { it.id })
+        page.items.mapTo(rows) { Row.OfTask(it, terminal, progress[it.id]) }
         if (page.after > 0) rows += Row.OfMore(MoreNode.Direction.AFTER, page.after)
         return rows
+    }
+
+    /** Reconcile only opened task branches; unopened branches hold no loaded children. */
+    private fun syncHierarchy(): Int {
+        val queue = java.util.ArrayDeque<DefaultMutableTreeNode>()
+        for (index in 0 until root.childCount) queue.add(root.getChildAt(index) as DefaultMutableTreeNode)
+        var touched = 0
+        while (queue.isNotEmpty()) {
+            val node = queue.removeFirst()
+            if (node is GroupNode) {
+                for (index in 0 until node.childCount) queue.add(node.getChildAt(index) as DefaultMutableTreeNode)
+                continue
+            }
+            if (node !is TaskNode) continue
+            val path = TreePath(node.path)
+            if (!node.hasChildren || node.task.id !in openTasks) {
+                if (tree.isExpanded(path)) tree.collapsePath(path)
+                TreeSync.clear(model, node)
+                continue
+            }
+            val size = childSizes[node.task.id] ?: TaskPager.PAGE
+            val page = pager.children(node.task.id, size, preferredChildren[node.task.id])
+            val progress = pager.childProgress(page.items.map { it.id })
+            val rows = page.items.mapTo(ArrayList<Row>()) { child ->
+                Row.OfTask(child, pager.terminal(child), progress[child.id])
+            }
+            if (page.after > 0) rows += Row.OfMore(MoreNode.Direction.AFTER, page.after)
+            touched += TreeSync.sync(model, node, rows)
+            if (!tree.isExpanded(path)) tree.expandPath(path)
+            for (index in 0 until node.childCount) queue.add(node.getChildAt(index) as DefaultMutableTreeNode)
+        }
+        return touched
     }
 
     /**
@@ -240,6 +287,10 @@ internal class ListSync(private val tree: JTree, private val stateId: StateId) {
         // Un centinela suelto ya no dice de qué lista es, y sin padre la clave `null`
         // apuntaría a la raíz — que en una pestaña que agrupa es otra lista.
         val parent = node.parent ?: return 0
+        if (parent is TaskNode) {
+            childSizes[parent.task.id] = (childSizes[parent.task.id] ?: TaskPager.PAGE) + TaskPager.PAGE
+            return sync()
+        }
         val group = (parent as? GroupNode)?.key
         when {
             // Más cabeceras. Pasa agrupando por etiqueta, que es la única agrupación
@@ -288,12 +339,21 @@ internal class ListSync(private val tree: JTree, private val stateId: StateId) {
      * para que el nodo exista.
      */
     fun reveal(ids: Set<TaskId>): Boolean {
-        val found = ids.mapNotNull { pager.reveal(stateId, it) }
-        if (found.isEmpty()) return false
+        val routes = ids.mapNotNull { id ->
+            val path = pager.path(id)
+            val root = path.firstOrNull() ?: return@mapNotNull null
+            val reveal = pager.reveal(stateId, root) ?: return@mapNotNull null
+            path.zipWithNext().forEach { (parent, child) ->
+                openTasks += parent
+                preferredChildren[parent] = child
+            }
+            reveal
+        }
+        if (routes.isEmpty()) return false
 
         // Varias tareas del mismo grupo comparten ventana, y sólo cabe una: gana la que
         // empieza por el principio, que es la que más contexto enseña.
-        for ((group, reveals) in found.groupBy { it.group }) {
+        for ((group, reveals) in routes.groupBy { it.group }) {
             val chosen = reveals.firstOrNull { it.from == null } ?: reveals.first()
             windows[group] = Window(chosen.from, chosen.size)
             if (group == null) continue

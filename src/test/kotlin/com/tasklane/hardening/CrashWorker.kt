@@ -48,6 +48,7 @@ internal object CrashWorker {
                 "gc" -> gc(Path.of(args[1]), Path.of(args[2]), Instant.parse(args[3]))
                 "backup" -> backup(Path.of(args[1]), Path.of(args[2]))
                 "recover" -> recover(Path.of(args[1]), Path.of(args[2]))
+                "share" -> share(Path.of(args[1]), args[2], args[3].toInt())
                 else -> error("modo desconocido: ${args[0]}")
             }
             say("EXIT")
@@ -115,6 +116,17 @@ internal object CrashWorker {
     private fun recover(dir: Path, backup: Path) {
         val outcome = StoreRecovery.recover(dir, backup) { phase -> say("PHASE $phase") }
         say("DONE $outcome")
+    }
+
+    // ------------------------------------------------------- dos programas a la vez
+
+    /** No muere: escribe a la vez que el padre. Ver `TwoProcessTest`. */
+    private fun share(dir: Path, name: String, rounds: Int) {
+        TaskDb.open(dir)!!.use { db ->
+            say("READY")
+            Sharing.work(TaskStore(db), name, rounds)
+        }
+        say("DONE")
     }
 
     /** Veinte minutos: lo máximo que un escenario puede tardar antes de darlo por colgado. */

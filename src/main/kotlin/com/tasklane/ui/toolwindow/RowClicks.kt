@@ -157,6 +157,12 @@ internal object RowClicks {
                         hotspot.name,
                     )
 
+                    is TaskTreeRenderer.Hotspot.Subtasks -> TasklaneBundle.message(
+                        if (hotspot.open) "toolwindow.row.subtasks.hide.tooltip" else "toolwindow.row.subtasks.show.tooltip",
+                        hotspot.progress.total,
+                        hotspot.progress.done,
+                    )
+
                     null -> null
                 }
             }
@@ -204,6 +210,9 @@ internal object RowClicks {
             is TaskTreeRenderer.Hotspot.Check -> TaskService.getInstance(project).apply(
                 TaskCommand.ToggleCheck(hotspot.task.repo, hotspot.task.id, hotspot.offset),
             )
+
+            is TaskTreeRenderer.Hotspot.Subtasks ->
+                if (tree.isExpanded(hotspot.path)) tree.collapsePath(hotspot.path) else tree.expandPath(hotspot.path)
 
             // Al buscador de la ventana, que es también el del tablero (P30): la búsqueda
             // se ve y se deshace donde se escribe, y pulsar otra vez la quita.

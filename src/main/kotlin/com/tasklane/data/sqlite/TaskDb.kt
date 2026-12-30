@@ -60,7 +60,24 @@ internal class TaskDb private constructor(
     val dirty: Boolean,
     /** El aviso de daño de todas las conexiones de esta base. Ver [CorruptionSignal]. */
     val corruption: CorruptionSignal = CorruptionSignal(),
+    /** La versión de los datos que ya se vio. Sólo la toca [changedOutside]. */
+    private var dataVersion: Long,
 ) : AutoCloseable {
+
+    /**
+     * Si **otro programa** escribió en la base desde la última vez que se preguntó.
+     *
+     * `PRAGMA data_version` cambia con lo que confirma cualquier otra conexión y no con lo de
+     * la propia, así que se pregunta en la de escritura, que es la única por la que escribe el
+     * plugin. Es una lectura de la cabecera del diario. **No espera**: con la conexión ocupada
+     * —una importación— dice que no, y el cambio se ve la vez siguiente. Para un solo hilo.
+     */
+    fun changedOutside(): Boolean {
+        val now = writer.firstIfIdle(DATA_VERSION) { it.getLong(0) } ?: return false
+        if (now == dataVersion) return false
+        dataVersion = now
+        return true
+    }
 
     /**
      * Cierra, pero antes le deja a SQLite apuntar lo que haya aprendido de las consultas.
@@ -166,6 +183,8 @@ internal class TaskDb private constructor(
 
     companion object {
 
+        private const val DATA_VERSION = "PRAGMA data_version"
+
         const val FILE_NAME = com.tasklane.data.store.StorageLayout.DB_FILE
 
         /**
@@ -189,7 +208,7 @@ internal class TaskDb private constructor(
          */
         fun open(dir: Path): TaskDb? = try {
             Files.createDirectories(dir)
-            create(dir.resolve(FILE_NAME))
+            create(dir.resolve(FILE_NAME)).also(::acceptWriters)
         } catch (e: Exception) {
             thisLogger().warn("Tasklane: no se pudo abrir la base de tareas en $dir", e)
             null
@@ -208,7 +227,7 @@ internal class TaskDb private constructor(
             if (StoreRecovery.pending(dir)) return Opening.Damaged("pending")
             return try {
                 Files.createDirectories(dir)
-                Opening.Ready(create(dir.resolve(FILE_NAME)))
+                Opening.Ready(create(dir.resolve(FILE_NAME)).also(::acceptWriters))
             } catch (e: Exception) {
                 if (StoreRecovery.isCorruption(e)) {
                     thisLogger().warn("Tasklane: la base de tareas en $dir está dañada", e)
@@ -219,6 +238,17 @@ internal class TaskDb private constructor(
                     Opening.Unavailable(e)
                 }
             }
+        }
+
+        /**
+         * Ver [TaskStore.acceptWriters]. No la llama [createAt]: la base que la recuperación
+         * construye aparte no es todavía la de nadie. Y que falle no impide abrir: lo peor que
+         * pasa es que el otro programa siga sin escribir.
+         */
+        private fun acceptWriters(db: TaskDb) {
+            if (db.readOnly) return
+            runCatching { TaskStore(db).acceptWriters(System.currentTimeMillis()) }
+                .onFailure { thisLogger().warn("Tasklane: no se pudo apuntar que la base admite otro escritor", it) }
         }
 
         /** El diario de WAL de una base. Ver [dirty]. */
@@ -244,13 +274,23 @@ internal class TaskDb private constructor(
             var reader: Sql? = null
             val version: Int
             val future: Boolean
+            val dataVersion: Long
             try {
                 version = writer.count("PRAGMA user_version")
                 future = version > TaskSchema.VERSION
 
                 if (!future) {
                     for (pragma in TaskSchema.PRAGMAS) writer.execute(pragma)
-                    writer.transaction {
+                    // Con el esquema ya puesto todo esto son `IF NOT EXISTS` que no escriben, y
+                    // abrir el proyecto no puede esperar —ni fallar— porque otro programa
+                    // esté a mitad de una importación. Reservar la base sólo si hay que crearla.
+                    writer.transaction(immediate = version != TaskSchema.VERSION) {
+                        val hadHierarchyCounter = writer.count(
+                            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'hierarchy_counter'",
+                        ) > 0
+                        val hadChildProgress = writer.count(
+                            "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'child_progress'",
+                        ) > 0
                         for (ddl in TaskSchema.DDL) writer.execute(ddl.trimIndent())
                         // En la misma transacción que el DDL: o la base queda con todas
                         // sus columnas o se vuelve a intentar entera en la próxima apertura.
@@ -258,6 +298,11 @@ internal class TaskDb private constructor(
                             val present = writer.rows("PRAGMA table_info($table)") { it.getString(1) }
                             if (column !in present) writer.execute(alter)
                         }
+                        writer.execute("CREATE INDEX IF NOT EXISTS task_by_parent_id ON task(parent_id, repo)")
+                        for (ddl in TaskSchema.HIERARCHY_DDL) writer.execute(ddl.trimIndent())
+                        if (!hadHierarchyCounter) writer.execute(TaskSchema.HIERARCHY_RECOUNT.trimIndent())
+                        for (ddl in TaskSchema.CHILD_PROGRESS_DDL) writer.execute(ddl.trimIndent())
+                        if (!hadChildProgress) writer.execute(TaskSchema.CHILD_PROGRESS_RECOUNT.trimIndent())
                         // Después del DDL y no antes: si la creación falla a medias, la
                         // base se queda en la versión 0 y el siguiente arranque la vuelve a
                         // intentar en vez de darla por buena a medio hacer.
@@ -269,6 +314,8 @@ internal class TaskDb private constructor(
 
                 reader = Sql(file, readOnly = true, signal = signal)
                 for (pragma in TaskSchema.READ_PRAGMAS) reader.execute(pragma)
+                // Antes de que nadie lea nada: lo que cambie a partir de aquí hay que repintarlo.
+                dataVersion = writer.first(DATA_VERSION) { it.getLong(0) } ?: 0L
             } catch (e: Exception) {
                 // Un fichero dañado falla aquí, y la recuperación lo tiene que poder mover:
                 // en Windows, con una conexión abierta, no se puede.
@@ -285,6 +332,7 @@ internal class TaskDb private constructor(
                 readOnly = future,
                 dirty = dirty,
                 corruption = signal,
+                dataVersion = dataVersion,
             )
         }
     }

@@ -85,14 +85,20 @@ internal class PriorityRow(
 internal fun TasklaneConfig.toRows(): Pair<List<StateRow>, List<PriorityRow>> =
     states.map(StateRow::of) to priorities.map(PriorityRow::of)
 
+/**
+ * La configuración que dice la página de ajustes, **encima de [base]**: lo que la página no
+ * edita —cómo se listan las notas (3.0.0), que se cambia desde su lista— se queda como
+ * estaba. Construirla desde cero lo devolvía a lo de fábrica en cada *Apply*.
+ */
 internal fun buildConfig(
+    base: TasklaneConfig,
     states: List<StateRow>,
     priorities: List<PriorityRow>,
     triggersEnabled: Boolean,
     repoDepth: Int,
     imageQuotaMegabytes: Int,
     tagColors: Map<String, TagColor> = emptyMap(),
-): TasklaneConfig = TasklaneConfig(
+): TasklaneConfig = base.copy(
     states = states.mapIndexed { i, row -> row.toDomain(i) },
     priorities = priorities.mapIndexed { i, row -> row.toDomain(i) },
     triggersEnabled = triggersEnabled,

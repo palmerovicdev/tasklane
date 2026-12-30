@@ -216,7 +216,7 @@ lo demás. Toda la tarjeta responde al ratón, no sólo la parte con letras.
 ### Trabajar con tareas
 
 El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*, *Edit*,
-*Toggle Completed*, *Bookmark*, *Move To ▸*, *Priority ▸*, *Due ▸*, *Tags ▸*, *Export* y
+*Toggle Completed*, *Bookmark*, *Move To ▸*, *Priority ▸*, *Due ▸*, *Tags ▸*, *Subtasks ▸*, *Export* y
 *Delete*.
 
 - **Todo vale sobre una selección múltiple**: completar, marcar, mover, cambiar la
@@ -236,7 +236,10 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
     llevan más tareas primero, y quita la elegida de todas. Sin mirar mayúsculas, como el
     resto: `API` no se suma a una tarea que ya lleva `api`.
   - Las entradas de *Due ▸* y *Add…* son acciones del *Keymap*: «Due Today» puede tener tecla.
-- **Borrar** con `Supr` o *Delete*. No pregunta, y **se deshace**: sale un aviso
+- **Borrar** con `Supr` o *Delete*. Si la selección deja secundarias
+  sin seleccionar, pregunta: *Keep Subtasks* las conserva como principales y *Delete All* borra
+  la rama entera. Borrar un grupo completo siempre conserva las que están fuera de él.
+  El borrado **se deshace**: sale un aviso
   *«3 tasks deleted — Undo»* que devuelve lo borrado tal como estaba —mismas fechas, mismo
   sitio, mismas imágenes—, aunque después se hayan hecho otras cosas.
 - **Todo se deshace** (2.16.0): `⌘Z` con el foco en la lista deshace lo último que se hizo
@@ -254,6 +257,32 @@ El **menú contextual** —el mismo que el `⋮` de la fila— tiene *New Task*,
   cuerpo, y lo marcado sale tachado. La línea de distintivos cuenta cuántas van
   (`☑ 2/5`), porque plegada la tarjeta sólo enseña la primera. En el diálogo, el botón
   *Checklist* convierte en casillas las líneas seleccionadas.
+
+### Tareas secundarias
+
+Desde la 4.0.0 una tarea puede tener otras dentro, a cualquier profundidad. Una secundaria es
+una tarea completa: conserva su estado, prioridad, fecha, etiquetas, anclas e imágenes.
+
+- **Crear**: *Subtasks ▸ Add Subtask…* en el menú contextual, o `⌘⇧N` con la tarea seleccionada. El diálogo
+  se titula *New Subtask* y, al aceptar, la rama se abre con la nueva seleccionada.
+- **Colgar tareas que ya existen**: *Make Subtask Of…* sobre una o varias seleccionadas del mismo
+  repositorio, o el campo *Subtask of* del diálogo. Los dos enseñan **las tarjetas de la lista**,
+  agrupadas por prioridad y con sus secundarias dentro; aquí la casilla dice cuál es la elegida. Un
+  clic la elige, el buscador filtra con la misma sintaxis que el de la ventana, y `↑`/`↓` y `Enter`
+  lo hacen sin ratón. Sólo salen las abiertas, salvo que se marque *Show completed*, y nunca la
+  propia tarea ni las que cuelgan de ella.
+- **Sacarlas**: *Make Top-Level Task*, que sólo sale si alguna de las seleccionadas tiene padre.
+- **Ver**: la tarjeta de la principal lleva un contador `▸ 1/3` con las hijas directas terminadas.
+  Pulsarlo (o llegar con `Tab` y dar a `Enter`) abre o cierra la rama; es independiente de la
+  flecha que despliega el contenido. Unas líneas unen cada hija con su padre, y la que está en un
+  estado distinto al de la pestaña lo lleva escrito, o sólo su icono si no hay sitio.
+- **Dónde salen**: debajo de su principal, en la pestaña de **ésta**, tengan el estado que tengan.
+- **Orden**: marcadas, prioridad y fecha. El orden manual es sólo de las principales.
+
+Una principal terminada no puede tener secundarias abiertas. En vez de rechazar el cambio,
+Tasklane pregunta: al completar la principal ofrece *Complete All*, y al reabrir una hija —o
+crearla bajo un padre cerrado— ofrece reabrir también sus padres. El diálogo pregunta antes de
+cerrarse, así que cancelar no pierde lo escrito. Todo entra en un solo `⌘Z`.
 
 ### Pegar y soltar en la lista
 
@@ -350,6 +379,14 @@ del editor: una tarea apuntada de prisa no nace distinta de una escrita con calm
 | Etiquetas y código | Fichas; las del código son las anclas de la tarea |
 | `Escape` | Cierra el diálogo aunque el cursor esté dentro del cuerpo |
 
+Al editar se guarda **sólo lo que se tocó**: lo que un agente u otro programa cambie en la misma
+tarea con el diálogo abierto se queda. Si los dos cambian el mismo campo, gana el diálogo. Y si la
+tarea se borró entretanto, *Save as New Task* la crea de nuevo con lo escrito.
+
+El diálogo se cierra **sólo cuando la tarea está guardada**. Si no se puede —otro programa tiene la
+base ocupada, o la tarea principal ya no existe— sigue abierto con todo lo escrito, para volver a
+intentarlo.
+
 ### Vencimiento, etiquetas y marcadores
 
 Los tres se editan en el diálogo de la tarea y son campos del modelo, no texto del
@@ -373,6 +410,9 @@ vencimiento y las etiquetas, además, desde el menú y para toda una selección:
   - **Un clic en el campo abre esa lista** sin escribir nada (2.29.0), y *Tags ▸ Add…* la
     abre al aparecer. Llegar con el tabulador no la abre: con la lista abierta Intro elige
     la primera, y quien tabula hasta ahí y pulsa Intro quiere aceptar.
+  - **Autocompletar desde el texto** (2.34.0): escribir `#` sugiere las etiquetas existentes
+    del repositorio activo, con sus colores y recuentos; elegir una la añade como ficha sin
+    salir del editor.
   - **Desde el texto de la tarea** (2.29.0): `#api` y un espacio, una coma o un salto de
     línea pasa a las fichas y sale del texto; una que se quede al final sin separador cuenta
     al aceptar. No son etiqueta `#123` —una incidencia—, `C#` ni una `#` dentro de código, y
@@ -404,6 +444,32 @@ para no tener que abrir la ventana para saber cómo va la lista (2.14.0).
 la configuración. En cuanto se marca o se desmarca una casilla, la elección es la que se
 hizo, y un estado nuevo no sale hasta marcarlo. Es de cada uno y va a `workspace.xml`, como
 el aviso de vencimientos.
+
+## Notas
+
+Desde la `3.0.0` Tasklane guarda también **notas**: lo que vale la pena recordar del código
+y no es trabajo pendiente —por qué algo está así, una trampa, cómo se llega a un sitio—.
+Funcionan como las tareas, pero **no tienen estados**: ni casilla, ni prioridad, ni
+vencimiento, ni se completan.
+
+| | |
+|---|---|
+| Dónde están | En su propia vista de la ventana: el botón **Notes**, a la derecha de la barra de herramientas, cambia entre **tareas y notas** —en las dos listas está en el mismo sitio—. La ventana recuerda en cuál estabas. Se le puede poner atajo en el Keymap (*Notes*, `Tasklane.ToggleNotes`) |
+| Crear | El `+` de la barra o `⌘N` en la lista de notas, y *Quick Add Note* desde cualquier sitio con **`⌃⌥⌘R`** (`Ctrl+Alt+Win+R` fuera de macOS), también en *Tools*. `⌘⌥R` sigue siendo siempre de tareas. El diálogo de nota se titula *New Note* y su botón es *Add Note*. Pegar o soltar en la lista de notas crea notas, como en la de tareas |
+| Lo que tienen | Lo mismo que una tarea menos lo de su estado: texto Markdown con su título, etiquetas (`#tag` también en el texto), anclas de código, capturas, casillas, marcador y orden a mano arrastrando por el asa. `⌘Z` las deshace igual |
+| El diálogo | El de las tareas, sin la fila de estado, prioridad y vencimiento. Ahí `!!!` o `@done` son texto: los triggers no actúan en una nota |
+| Agrupar | Sin grupos, por fecha o por etiqueta, y a mano o automático, en el mismo desplegable. De fábrica, a mano. Se guarda en `tasklane.xml` como la agrupación de un estado |
+| Buscar | El buscador de la vista de notas busca en las notas. *Search Everywhere* (`⇧⇧`) las encuentra junto a las tareas, con el icono de notas, y elegir una abre la vista de notas con ella seleccionada |
+| En el editor | Un ancla de una nota se marca en el margen **en gris**: la de una tarea lleva el color de su prioridad |
+
+**Dónde se guardan.** En la misma base que las tareas, como filas de un estado reservado
+(`n-note`) que no sale en los ajustes ni se puede borrar. Por eso la copia diaria, la
+reparación de la base, la exportación `.zip`, *Export and Remove* y la limpieza de imágenes
+las cubren igual que a las tareas, también en versiones anteriores del plugin. Si un
+proyecto se abre con una versión anterior a la `3.0.0`, ésta no sabe qué es una nota: no la
+enseña y, al pasar por los ajustes, la aparca en el estado por defecto como hace con
+cualquier estado que no conoce. No se pierde nada: al volver a la `3.0.0`, al arrancar,
+vuelve a ser nota (sin el vencimiento que hubiera cogido entretanto).
 
 ## El tablero
 
@@ -673,6 +739,13 @@ servidor.
 | `tasklane_update_task` | Cambia sólo lo que se le pasa; `dueDate: "none"` quita el vencimiento, e `images` **añade** capturas al final del cuerpo |
 | `tasklane_complete_task` | La lleva al estado cerrado. Repetirla no la reabre |
 | `tasklane_set_checklist_item` | Marca o desmarca la casilla N. Repetirla no la alterna |
+| `tasklane_list_notes` | Las [notas](#notas) (3.0.0): sin consulta, en el orden de su lista; con consulta, las que casan. `tasklane_list_tasks` no las devuelve |
+| `tasklane_create_note` | Crea una nota, con etiquetas, anclas y capturas como `tasklane_create_task`, sin estado, prioridad ni vencimiento |
+
+Una nota se lee, se edita y se marca con las mismas `tasklane_get_task`,
+`tasklane_update_task` y `tasklane_set_checklist_item`, y su resumen lleva `"kind": "note"` en
+vez de estado y prioridad. Pedirle a una nota un estado, una prioridad o un vencimiento, o
+completarla, es un error que lo dice.
 
 Detalles que importan:
 
@@ -833,7 +906,10 @@ Maintenance ▸  Repair Database… · Delete All Tasks in "…"… · Export an
 *Import* y *Maintenance* son menús aparte: antes *Import TODO Comments* y *Delete All Tasks*
 colgaban de *Export*, y ni una ni otra es exportar.
 
-*Copy* lleva lo que se está viendo al portapapeles. Con una búsqueda activa se exporta el resultado de la búsqueda: es lo
+*Copy* lleva lo que se está viendo al portapapeles. Al exportar un estado o grupo, incluye
+las secundarias con sangría, aunque tengan otro estado; al exportar una selección sólo
+incluye las tareas seleccionadas. XML y ZIP conservan los identificadores de padre para
+importar la jerarquía de nuevo. Con una búsqueda activa se exporta el resultado de la búsqueda: es lo
 único que se puede revisar antes de pegarlo.
 
 | Alcance | Qué copia |
@@ -1006,6 +1082,11 @@ actúan al pulsarlos.
 
 - **Una base local por proyecto**, `.idea/tasklane/tasklane.db` (SQLite), con su propio
   `.gitignore`: nada entra en el `git status` si no lo pides.
+- **Otro programa puede usar la misma base a la vez**, como la versión de terminal de Tasklane. Lo
+  que escribe aparece en el IDE en un segundo, `⌘Z` sólo deshace lo propio, y mientras se vacía o
+  se quita un repositorio nadie puede añadirle tareas. Si el otro tiene la base ocupada más de tres
+  segundos, un aviso dice que el cambio no se aplicó y hay que repetirlo; si era de los ajustes,
+  vuelven a como estaban.
 - **Copia diaria**, `tasklane.db.backup`, en segundo plano y sólo si hubo cambios. Ver
   [Qué se versiona y qué no](#qué-se-versiona-y-qué-no).
 - **Comprobación tras un cierre inesperado del IDE.** Si la base tiene daños se deja de
@@ -1030,6 +1111,9 @@ actúan al pulsarlos.
   queda al lado como `tasks.xml.migrated`, y quitarle el sufijo es la vuelta atrás.
 - **Un formato del futuro no se toca**: un `tasks.xml` escrito por una versión más nueva se
   abre en solo lectura, en vez de rebajarlo al guardar.
+- **Compatibilidad de jerarquías**: la base usa esquema 2 y la exportación XML formato 2.
+  Las versiones anteriores abren la base nueva en solo lectura y no importan XML 2, para
+  evitar que modifiquen relaciones que no conocen. Esta versión sigue leyendo formato 1.
 - ***Tasklane: Diagnostics*** —en *Search Everywhere*— cuenta tareas e imágenes por
   repositorio, lo que ocupan en disco, el estado de la copia y de la última comprobación, y
   las latencias de la última hora, con un botón para copiar el informe.
@@ -1039,10 +1123,12 @@ actúan al pulsarlos.
 | Atajo | Acción | Nota |
 |---|---|---|
 | `⌘⌥R` | Quick Add | Global. Choca con *Resume Program* en el keymap de macOS — decisión consciente, reasignable en *Settings → Keymap* |
+| `⌃⌥⌘R` | Quick Add Note | Global (3.0.0): una [nota](#notas) desde cualquier sitio. `Ctrl+Alt+Win+R` fuera de macOS. Libre en los keymaps del IDE |
 | `⌘⌥⇧R` | New Tasklane Task from Here | Global (2.25.0): la misma de Quick Add, con el sitio puesto. En los keymaps de macOS es también la de *Force Refresh*, una plantilla que sólo usan algunos paneles para refrescar: ahí dentro gana la suya |
 | `⌘K` | Foco en la búsqueda | Sólo dentro de la Tool Window, así que no compite con *Commit* |
 | `Enter` | Editar la tarea seleccionada | Dentro del árbol. Sobre «N more», trae la página siguiente |
 | `⌘N` | Nueva tarea en este estado | Dentro del árbol (2.25.0): lo que hace `⌘N` en cualquier lista del IDE |
+| `⌘⇧N` | Nueva tarea secundaria de la seleccionada | Dentro del árbol (4.0.0) |
 | `Espacio` | Completar / reabrir las seleccionadas | Dentro del árbol. Toda la selección es una operación y un paso de `⌘Z` |
 | `F3` (macOS) / `F11` | Marcar las seleccionadas | Dentro del árbol: la tecla del marcador del IDE, sea cual sea en tu keymap |
 | `1` … `9` | Cambiar la prioridad de la selección | Dentro del árbol, en el orden de *Priority ▸*: `1` es la más alta. El menú enseña la de cada una |

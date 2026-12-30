@@ -31,7 +31,8 @@ import java.time.Instant
  */
 object TasksCodec {
 
-    const val CURRENT_VERSION = 1
+    // Older writers cannot preserve task hierarchy invariants, so they must not rewrite it.
+    const val CURRENT_VERSION = 2
 
     private const val ROOT = "tasks"
     private const val TASK = "task"
@@ -46,7 +47,7 @@ object TasksCodec {
      */
     val KNOWN_ATTRS = setOf(
         "id", "state", "priority", "order", "createdAt", "updatedAt", "completedAt", "tags",
-        "dueDate", "bookmarked",
+        "dueDate", "bookmarked", "parentId",
     )
 
     fun encode(repo: RepoKey, tasks: List<Task>): Element {
@@ -68,6 +69,7 @@ object TasksCodec {
             // Sólo cuando es cierto: un atributo por tarea que casi siempre vale
             // `false` engorda el fichero y el diff de cada guardado sin decir nada.
             if (task.bookmarked) el.setAttribute("bookmarked", "true")
+            task.parentId?.let { el.setAttribute("parentId", it.value) }
 
             // Lo que escribió una versión futura vuelve a salir intacto.
             for ((k, v) in task.extra) if (k !in KNOWN_ATTRS) el.setAttribute(k, v)
@@ -129,6 +131,7 @@ object TasksCodec {
             dueDate = el.longAttr("dueDate")?.let(Instant::ofEpochMilli),
             anchors = decodeAnchors(el),
             bookmarked = el.getAttributeValue("bookmarked").toBoolean(),
+            parentId = el.getAttributeValue("parentId")?.takeIf(String::isNotBlank)?.let(::TaskId),
             extra = extra,
         )
     }

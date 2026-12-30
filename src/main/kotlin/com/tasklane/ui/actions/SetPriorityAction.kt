@@ -72,14 +72,14 @@ private class SetPriorityAction(position: Int, private val target: TaskPriority)
     }
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel != null &&
             panel.isSelectionEditable() &&
             panel.selectedTasks().any { it.priorityId != target.id }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.setPrioritySelected(target.id)
+        tasksPanelOf(e)?.setPrioritySelected(target.id)
     }
 
     private companion object {

@@ -93,9 +93,12 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 else Plan(listOf(Mutation.Renormalize(config)), next)
             }
 
+            // Las notas no entran ni salen por aquí: no son un estado de los ajustes.
             is TaskCommand.ReassignState ->
-                if (command.from == command.to) nothing(config)
+                if (command.from == command.to || TasklaneConfig.NOTE in setOf(command.from, command.to)) nothing(config)
                 else Plan(listOf(Mutation.Reassign(command.from, command.to, now)), config)
+
+            is TaskCommand.Unpark -> Plan(listOf(Mutation.Unpark), config)
 
             is TaskCommand.ReassignPriority ->
                 if (command.from == command.to) nothing(config)
@@ -135,7 +138,10 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 // Una tarea vacía no es una tarea: se ignora en vez de crear ruido.
                 if (body.isEmpty()) return nothing(config)
                 val state = command.stateId?.let { config.stateOrDefault(it) } ?: config.defaultState
-                val priority = command.priorityId?.let { config.priorityOrDefault(it) } ?: config.defaultPriority
+                val note = state.id == TasklaneConfig.NOTE
+                // Una nota no tiene prioridad ni vencimiento: se queda en los de por defecto.
+                val priority = command.priorityId?.takeUnless { note }?.let { config.priorityOrDefault(it) }
+                    ?: config.defaultPriority
                 upsert(
                     config,
                     Task(
@@ -151,8 +157,9 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                         completedAt = if (state.terminal) now else null,
                         order = subject.nextOrder(),
                         tags = clean(command.tags),
-                        dueDate = command.dueDate,
+                        dueDate = command.dueDate.takeUnless { note },
                         anchors = command.anchors.distinct(),
+                        parentId = command.parentId,
                     ),
                 )
             }
@@ -202,7 +209,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                     next = withDerived(next.copy(body = it))
                 }
                 command.stateId?.let { next = applyState(next, it, config, now) }
-                command.priorityId?.takeIf { it != next.priorityId }?.let {
+                command.priorityId?.takeIf { it != next.priorityId && !next.isNote }?.let {
                     // Igual que ChangePriority: elegir a mano borra la marca que haría
                     // volver sola a una tarea aparcada.
                     next = next.copy(priorityId = it, extra = next.extra - ORIG_PRIORITY)
@@ -210,13 +217,17 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 clean(command.tags).takeIf { command.tags != null && it != next.tags }?.let {
                     next = next.copy(tags = it)
                 }
-                if (command.dueDate != null) {
+                if (command.dueDate != null && !next.isNote) {
                     // `Optional.empty` es «quítasela», que es distinto de «no la toques».
                     val due = command.dueDate.orElse(null)
                     if (due != next.dueDate) next = next.copy(dueDate = due)
                 }
                 command.anchors?.distinct()?.takeIf { it != next.anchors }?.let {
                     next = next.copy(anchors = it)
+                }
+                command.parentId?.let { parent ->
+                    val id = parent.orElse(null)
+                    if (id != next.parentId) next = next.copy(parentId = id)
                 }
                 // `updatedAt` una sola vez y sólo si algo cambió de verdad: seis
                 // comandos seguidos la tocaban seis veces, y un diálogo aceptado sin
@@ -227,7 +238,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             is TaskCommand.ChangeState -> edit(subject, command.id) { applyState(it, command.stateId, config, now) }
 
             is TaskCommand.ChangePriority -> edit(subject, command.id) { task ->
-                if (task.priorityId == command.priorityId) task
+                if (task.priorityId == command.priorityId || task.isNote) task
                 // Mover a mano es una decisión: deja de ser una huérfana aparcada
                 // y por eso pierde la marca que la haría volver sola.
                 else task.copy(
@@ -243,7 +254,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             }
 
             is TaskCommand.SetDueDate -> edit(subject, command.id) { task ->
-                if (task.dueDate == command.dueDate) task
+                if (task.dueDate == command.dueDate || task.isNote) task
                 else task.copy(dueDate = command.dueDate, updatedAt = now)
             }
 
@@ -353,6 +364,20 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
     }
 
     /**
+     * Si [command] sólo cambia la vista y no puede tocar ninguna fila: ver [view].
+     *
+     * Quien aplica lo pregunta para **no abrir una transacción**, que desde que otro programa
+     * puede tener la misma base reserva el turno de escribir: cambiar de repositorio no puede
+     * esperar a que el otro termine una importación, ni fallar porque no acabe.
+     */
+    fun isViewOnly(config: TasklaneConfig, command: TaskCommand): Boolean = when (command) {
+        is TaskCommand.RepositoriesChanged, is TaskCommand.SelectRepo -> true
+        // Se emite en cada arranque, y casi siempre no cambia nada.
+        is TaskCommand.ConfigChanged -> command.config.normalized() == config
+        else -> false
+    }
+
+    /**
      * Qué tareas hay que leer del almacén antes de planificar. Es la otra mitad del
      * cambio de alcance: el servicio carga **esto** y no el corpus.
      */
@@ -373,7 +398,12 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
         is TaskCommand.ToggleCheck -> listOf(command.id)
         is TaskCommand.Move -> listOf(command.id)
         is TaskCommand.Batch -> command.commands.flatMapTo(LinkedHashSet()) { targetsOf(it) }.toList()
-        is TaskCommand.Revert -> command.change.rows.map { it.id } + command.change.moves.map { it.id }
+        // Y las principales de lo que vuelve: puede que ya no estén. Ver [revert].
+        is TaskCommand.Revert -> LinkedHashSet<TaskId>().apply {
+            command.change.rows.mapTo(this) { it.id }
+            command.change.moves.mapTo(this) { it.id }
+            command.change.rows.mapNotNullTo(this) { it.before?.parentId }
+        }.toList()
         is TaskCommand.RelinkAnchors -> command.ids
         else -> emptyList()
     }
@@ -405,7 +435,8 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
 
         for (sub in command.commands) {
             val mine = targetsOf(sub).mapNotNull { current[it] }
-            if (mine.isEmpty()) continue
+            // A subtask created under a closed parent travels with the commands that reopen it.
+            if (mine.isEmpty() && sub !is TaskCommand.Create) continue
             for (mutation in plan(Subject(config, mine, subject.nextOrder), sub).mutations) {
                 when (mutation) {
                     is Mutation.Upsert -> mutation.tasks.forEach {
@@ -445,6 +476,9 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
      *
      * [Subject.tasks] son las tareas **como están ahora**: lo que el cambio nombra y ya no
      * existe no está, y es lo que decide si una fila borrada vuelve y si una creada se va.
+     *
+     * Y con lo que las rodea —ver `TaskStore.around`—, para que lo que vuelva quepa donde está:
+     * ver [settle].
      */
     private fun revert(subject: Subject, change: Change): Plan {
         val config = subject.config
@@ -467,14 +501,60 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             }
         }
 
+        val settled = settle(back, current, gone, config)
         val mutations = buildList {
-            if (back.isNotEmpty()) add(Mutation.Upsert(back))
+            if (settled.isNotEmpty()) add(Mutation.Upsert(settled))
             if (gone.isNotEmpty()) add(Mutation.Delete(gone))
             change.moves
                 .filter { it.id in current && (it.above != null || it.below != null) }
                 .forEach { add(Mutation.Place(it.repo, it.id, it.above, it.below)) }
         }
         return Plan(mutations, config)
+    }
+
+    /**
+     * [back], cambiado lo justo para que el almacén lo admita **tal como están ahora** las
+     * principales y las secundarias. Otro programa pudo borrar, terminar o añadir una, y un
+     * deshacer rechazado se queda en la pila tapando lo anterior: no se podría deshacer nada más.
+     *
+     * - Una secundaria cuya principal ya no existe, o está terminada y ella no, vuelve **suelta**,
+     *   como la deja borrar una principal.
+     * - Una que volvía bajo otra que ahora cuelga **de ella** se queda suelta: sería su propia
+     *   antecesora.
+     * - Una principal que iba a quedar terminada y tiene una secundaria abierta **sigue abierta**.
+     *   Lo demás del paso se aplica, y a la secundaria, que es de otro, no se la toca.
+     *
+     * Dejar abierta una puede impedir que se termine la suya: de ahí las vueltas, una por nivel.
+     */
+    private fun settle(back: List<Task>, current: Map<TaskId, Task>, gone: List<TaskId>, config: TasklaneConfig): List<Task> {
+        fun closed(task: Task) = config.stateOrDefault(task.stateId).terminal
+        val returning = back.associateByTo(LinkedHashMap()) { it.id }
+        val all = LinkedHashMap(current).apply {
+            putAll(returning)
+            keys -= gone.toSet()
+        }
+        do {
+            var changed = false
+            for (id in all.keys.toList()) {
+                val task = all.getValue(id)
+                val parentId = task.parentId ?: continue
+                val parent = all[parentId]
+                val loops = id in returning && generateSequence(parent) { all[it.parentId] }.take(all.size).any { it.id == id }
+                val open = current[parentId]?.takeIf { !closed(it) }
+                val fixed = when {
+                    loops -> task.copy(parentId = null)
+                    parent != null && (closed(task) || !closed(parent)) -> continue
+                    parent != null && open != null && parentId in returning ->
+                        parent.copy(stateId = open.stateId, completedAt = open.completedAt, updatedAt = open.updatedAt)
+                    id in returning -> task.copy(parentId = null)
+                    else -> continue
+                }
+                all[fixed.id] = fixed
+                returning[fixed.id] = fixed
+                changed = true
+            }
+        } while (changed)
+        return returning.values.filter { it != current[it.id] }
     }
 
     /**
@@ -520,6 +600,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             anchors = back(now.anchors, before.anchors, after.anchors),
             dueDate = back(now.dueDate, before.dueDate, after.dueDate),
             bookmarked = back(now.bookmarked, before.bookmarked, after.bookmarked),
+            parentId = back(now.parentId, before.parentId, after.parentId),
             extra = extra,
         )
         return if (next == now) now else next
@@ -587,6 +668,9 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
         now: Instant,
     ): Task {
         if (task.stateId == target) return task
+        // Una nota no tiene estado, y una tarea no se vuelve nota moviéndola (3.0.0):
+        // cubre cambiar de estado, completar y el estado del diálogo.
+        if (task.isNote || target == TasklaneConfig.NOTE) return task
         val state = config.stateOrDefault(target)
         return task.copy(
             stateId = state.id,

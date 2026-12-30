@@ -28,6 +28,10 @@ internal object TasklaneIcons {
     @JvmField
     val Calendar: Icon = IconLoader.getIcon("/icons/calendar.svg", TasklaneIcons::class.java)
 
+    /** El interruptor *Tasks | Notes* de la cabecera de la ventana (3.0.0): una hoja con renglones. */
+    @JvmField
+    val Notes: Icon = IconLoader.getIcon("/icons/notes.svg", TasklaneIcons::class.java)
+
     /**
      * La barra de formato del diálogo, entera. Ver [com.tasklane.ui.editor.MarkdownToolbar].
      *

@@ -13,18 +13,23 @@ import com.intellij.openapi.keymap.KeymapUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.MessageDialogBuilder
+import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.ui.ValidationInfo
 import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBLabel
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import com.tasklane.TasklaneBundle
+import com.tasklane.domain.command.RepoScoped
+import com.tasklane.domain.command.TaskFields
 import com.tasklane.domain.model.CodeAnchor
 import com.tasklane.domain.model.DueDates
 import com.tasklane.domain.model.DuePreset
 import com.tasklane.domain.model.PriorityId
 import com.tasklane.domain.model.RepoKey
 import com.tasklane.domain.model.StateId
+import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TaskPriority
 import com.tasklane.domain.model.TaskState
 import com.tasklane.domain.model.TasklaneConfig
@@ -32,6 +37,8 @@ import com.tasklane.domain.text.InlineTag
 import com.tasklane.domain.text.TagParser
 import com.tasklane.domain.text.TriggerParser
 import com.tasklane.domain.text.TriggerParser.Target
+import com.tasklane.service.TaskService
+import com.tasklane.ui.common.HierarchyPrompt
 import com.tasklane.ui.common.PriorityDot
 import com.tasklane.ui.common.StateIcons
 import com.tasklane.ui.toolwindow.KeymapShortcut
@@ -83,7 +90,13 @@ import javax.swing.SwingUtilities
  */
 internal class TaskEditDialog(
     private val project: Project,
-    private val config: TasklaneConfig,
+    /**
+     * La del proyecto. Con otro nombre que la propiedad [config] a propósito: en Kotlin un
+     * parámetro del constructor tapa a la propiedad del mismo nombre dentro de los
+     * inicializadores, y las pastillas de los triggers recibían ésta, con los triggers
+     * encendidos, también en una nota.
+     */
+    projectConfig: TasklaneConfig,
     repo: RepoKey,
     initialBody: String = "",
     initialState: StateId? = null,
@@ -97,7 +110,21 @@ internal class TaskEditDialog(
      * que esa deducción falla: crear desde el editor, que nace con la selección ya escrita.
      */
     private val isNew: Boolean = initialBody.isEmpty(),
+    initialParentId: TaskId? = null,
+    private val editingTaskId: TaskId? = null,
+    /** Guarda lo que hay en el diálogo y dice si quedó guardado: si no, sigue abierto. */
+    private val save: (TaskEditDialog) -> Boolean,
 ) : DialogWrapper(project) {
+
+    /**
+     * Si es una nota (3.0.0): se abre sobre `TasklaneConfig.NOTE`. Una nota no tiene estado,
+     * prioridad ni vencimiento, así que el diálogo no los enseña, y escribir `!!!` o `@done`
+     * en ella es texto: los triggers van apagados.
+     */
+    val isNote: Boolean = initialState == TasklaneConfig.NOTE
+
+    private val config: TasklaneConfig =
+        if (isNote) projectConfig.copy(triggersEnabled = false) else projectConfig
 
     /**
      * La etiqueta que el cuerpo ya traía escrita al final, si traía una: ésa es texto de la
@@ -109,7 +136,7 @@ internal class TaskEditDialog(
     private val initialTrailingTrigger = TriggerParser.trailing(initialBody, config)?.trigger
 
     private val bodyField = MarkdownField(project, repo, initialBody, disposable).apply {
-        component.setPlaceholder(placeholder(config))
+        component.setPlaceholder(if (isNote) TasklaneBundle.message("dialog.note.placeholder") else placeholder(config))
     }
 
     /**
@@ -154,15 +181,37 @@ internal class TaskEditDialog(
      * escriban a mano. Ver [AnchorChipsField].
      */
     private val anchorsField = AnchorChipsField(project, initialAnchors, disposable)
+    private val parentField = ParentTaskField(project, repo, projectConfig, initialParentId, setOfNotNull(editingTaskId))
 
     init {
-        title = TasklaneBundle.message(if (isNew) "dialog.task.new.title" else "dialog.task.edit.title")
-        setOKButtonText(TasklaneBundle.message(if (isNew) "dialog.task.create" else "dialog.task.save"))
+        title = TasklaneBundle.message(
+            when {
+                isNote && isNew -> "dialog.note.new.title"
+                isNote -> "dialog.note.edit.title"
+                isNew && initialParentId != null -> "dialog.subtask.new.title"
+                isNew -> "dialog.task.new.title"
+                else -> "dialog.task.edit.title"
+            },
+        )
+        setOKButtonText(
+            TasklaneBundle.message(
+                when {
+                    isNote && isNew -> "dialog.note.create"
+                    isNew && initialParentId != null -> "dialog.subtask.create"
+                    isNew -> "dialog.task.create"
+                    else -> "dialog.task.save"
+                },
+            ),
+        )
         init()
         installEscape()
         installInlineTags()
-        installStateKeys()
+        InlineTagLookup(project, repo, config, bodyField, tagsField, disposable)
+        if (!isNote) installStateKeys()
     }
+
+    /** Lo que enseñaba al abrirse. Contra esto se mira qué tocó el usuario: ver [TaskFields]. */
+    val opened: TaskFields = fields
 
     /**
      * `Escape` cierra el diálogo **también con el cursor dentro del cuerpo**, que es
@@ -230,18 +279,25 @@ internal class TaskEditDialog(
             insets = Insets(if (y == 0) 0 else gap / 2, if (x == 0) 0 else gap, 0, 0)
         }
 
-        add(statusLabel(), at(0, 0, 1.0))
-        add(label("dialog.task.priority", priorityCombo), at(1, 0, 1.0))
-        add(label("dialog.task.due", dueCombo), at(2, 0, 1.0))
-        add(stateCombo, at(0, 1, 1.0))
-        add(priorityCombo, at(1, 1, 1.0))
-        add(dueCombo, at(2, 1, 1.0))
+        // Una nota se queda en etiquetas y código: ni estado, ni prioridad, ni vencimiento.
+        if (!isNote) {
+            add(statusLabel(), at(0, 0, 1.0))
+            add(label("dialog.task.priority", priorityCombo), at(1, 0, 1.0))
+            add(label("dialog.task.due", dueCombo), at(2, 0, 1.0))
+            add(stateCombo, at(0, 1, 1.0))
+            add(priorityCombo, at(1, 1, 1.0))
+            add(dueCombo, at(2, 1, 1.0))
+        }
         add(label("dialog.task.tags", tagsField), at(0, 2, 1.0, width = 3))
         add(tagsField, at(0, 3, 1.0, width = 3))
         // Siempre a la vista desde la 2.8.0: además de enseñar las anclas que trae,
         // es donde se escribe una nueva. Ver [AnchorChipsField].
         add(label("dialog.task.code", anchorsField), at(0, 4, 1.0, width = 3))
         add(anchorsField, at(0, 5, 1.0, width = 3))
+        if (!isNote) {
+            add(label("dialog.task.parent", parentField), at(0, 6, 1.0, width = 3))
+            add(parentField, at(0, 7, 1.0, width = 3))
+        }
     }
 
     /**
@@ -291,10 +347,59 @@ internal class TaskEditDialog(
      */
     override fun doValidate(): ValidationInfo? =
         if (body.isEmpty()) {
-            ValidationInfo(TasklaneBundle.message("dialog.task.empty"), bodyField.component)
+            ValidationInfo(TasklaneBundle.message(if (isNote) "dialog.note.empty" else "dialog.task.empty"), bodyField.component)
         } else {
             anchorsField.commitPending()
         }
+
+    /**
+     * Lo que pasa al aceptar, **con el diálogo todavía abierto**: se pregunta, se guarda, y sólo
+     * entonces se cierra. Ver [SaveAttempt].
+     */
+    private val attempt = SaveAttempt(::isGone, ::confirmCreateAgain, ::hierarchyCompanions) { save(this) }
+
+    /**
+     * What has to change along with this task for its hierarchy to hold: subtasks to complete
+     * with it, or a closed parent to reopen. Goes in the same batch as the task itself.
+     */
+    val companions: List<RepoScoped> get() = attempt.companions
+
+    /**
+     * La tarea que se editaba se borró con el diálogo abierto —otro programa con la misma
+     * base— y el usuario prefirió guardar lo escrito como una nueva.
+     */
+    val createAgain: Boolean get() = attempt.createAgain
+
+    override fun doOKAction() {
+        setErrorText(null)
+        when (attempt.run()) {
+            SaveAttempt.Result.SAVED -> super.doOKAction()
+            // El motivo, si lo hay, ya lo dijo un aviso, que queda detrás de esta ventana.
+            SaveAttempt.Result.REFUSED -> setErrorText(TasklaneBundle.message("dialog.task.notSaved"))
+            SaveAttempt.Result.STAYED -> Unit
+        }
+    }
+
+    private fun isGone(): Boolean = editingTaskId != null && TaskService.getInstance(project).task(editingTaskId) == null
+
+    /**
+     * Por lo mismo que las preguntas de la jerarquía, con el diálogo todavía abierto: guardar en
+     * una tarea que no está no hace nada, y lo escrito se iría sin que nadie lo dijera. Decir
+     * que no deja el diálogo como estaba, con el texto dentro.
+     */
+    private fun confirmCreateAgain(): Boolean = MessageDialogBuilder.yesNo(
+        TasklaneBundle.message("dialog.task.gone.title"),
+        TasklaneBundle.message("dialog.task.gone.question"),
+    ).yesText(TasklaneBundle.message("dialog.task.gone.confirm")).noText(Messages.getCancelButton()).ask(project)
+
+    private fun hierarchyCompanions(): List<RepoScoped>? = when {
+        isNote -> emptyList()
+        // Sin tocar el estado ni la principal no hay nada que arrastrar: no se guardan, y pueden
+        // no ser ya los que el diálogo enseña.
+        editingTaskId != null && !createAgain && stateId == opened.stateId && parentId == opened.parentId -> emptyList()
+        !config.stateOrDefault(stateId).terminal -> HierarchyPrompt.opening(project, setOfNotNull(parentId))
+        else -> HierarchyPrompt.closing(project, setOfNotNull(editingTaskId), stateId)
+    }
 
     val body: String
         get() {
@@ -302,17 +407,22 @@ internal class TaskEditDialog(
             return (pendingTag(text)?.let { InlineTag.remove(text, it) } ?: text).trim()
         }
     val stateId: StateId
-        get() = (pendingTrigger(bodyField.text)?.target as? Target.State)?.id ?: (stateCombo.selectedItem as TaskState).id
+        get() = if (isNote) TasklaneConfig.NOTE
+        else (pendingTrigger(bodyField.text)?.target as? Target.State)?.id ?: (stateCombo.selectedItem as TaskState).id
     val priorityId: PriorityId
         get() = (pendingTrigger(bodyField.text)?.target as? Target.Priority)?.id
             ?: (priorityCombo.selectedItem as TaskPriority).id
-    val dueDate: Instant? get() = (dueCombo.selectedItem as DueOption).instant
+    val dueDate: Instant? get() = if (isNote) null else (dueCombo.selectedItem as DueOption).instant
 
     val tags: List<String>
         get() = pendingTag(withoutPendingTrigger(bodyField.text))?.let { TagParser.add(tagsField.tags, it.tag) }
             ?: tagsField.tags
 
     val anchors: List<CodeAnchor> get() = anchorsField.anchors
+    val parentId: TaskId? get() = if (isNote) null else parentField.parentId
+
+    /** Todo lo de arriba, como está ahora. */
+    val fields: TaskFields get() = TaskFields(body, stateId, priorityId, tags, dueDate, anchors, parentId)
 
     // ------------------------------------------------------------- vencimiento
 

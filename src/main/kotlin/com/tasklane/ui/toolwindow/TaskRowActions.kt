@@ -59,7 +59,7 @@ internal object TaskRowActions {
 
                     TaskTreeRenderer.RowTarget.MENU -> {
                         e.consume()
-                        showMenu(tree, e.point, CONTEXT_MENU)
+                        showMenu(tree, e.point, if (panel.isNotes) NOTES_CONTEXT_MENU else CONTEXT_MENU)
                     }
 
                     TaskTreeRenderer.RowTarget.STATE -> {
@@ -125,6 +125,7 @@ internal object TaskRowActions {
     }
 
     private const val CONTEXT_MENU = "Tasklane.ContextMenu"
+    private const val NOTES_CONTEXT_MENU = "Tasklane.NotesContextMenu"
     private const val MOVE_TO = "Tasklane.MoveToState"
 
     /** Ancho de la banda derecha donde puede haber un control. */

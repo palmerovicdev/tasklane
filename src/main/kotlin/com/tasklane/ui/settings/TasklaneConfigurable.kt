@@ -359,11 +359,15 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
         }
         tagProblem()?.let { throw ConfigurationException(it, TasklaneBundle.message("settings.title")) }
 
+        val service = TaskService.getInstance(project)
+        service.hierarchyConfigurationProblem(config, stateReassign)?.let {
+            throw ConfigurationException(it, TasklaneBundle.message("settings.title"))
+        }
+
         // 0. Las etiquetas, lo primero: es lo único que se puede cancelar a medias, y
         //    cancelar tiene que dejar el proyecto entero como estaba.
         config = config.copy(tagColors = applyTags())
 
-        val service = TaskService.getInstance(project)
         if (archiveDays() != view.archive.value.days) view.setArchiveDays(archiveDays())
         if (statusChoice() != statusCounts.choice.value) statusCounts.setChoice(statusChoice())
         if (windowHidden != view.windowHidden.value) view.setWindowHidden(windowHidden.toSet())
@@ -412,6 +416,7 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
 
     private fun currentConfig(): TasklaneConfig =
         buildConfig(
+            configService.config.value,
             statesTable.rows,
             prioritiesTable.rows,
             triggersCheckBox.isSelected,

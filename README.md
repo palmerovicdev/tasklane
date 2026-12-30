@@ -60,8 +60,9 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
 - Type `!!!` and a space anywhere in the text and it turns into a *High* badge (`!!` Normal,
   `!` Low); `@doing` does the same for the state. `⌘⌥←/→` changes the state without leaving
   the keyboard. All triggers are configurable.
-- Type `#api` and a space and it becomes a tag. Click the tags field to see the
-  repository's tags with their counts, so `#api` and `#apis` don't both happen.
+- Type `#` in the task text to suggest existing repository tags; choose one to add it as a
+  chip without leaving the editor. `#api` followed by a space still becomes a tag. Click the
+  tags field to see the repository's tags and their counts.
 - In the list, `⌘V` turns copied text into one task per line, and a screenshot into a task
   with that image. Drop files from Finder or the project view. One `⌘Z` removes it all.
 
@@ -79,6 +80,21 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
   thumbnails in the list. Enlarge one and **pin** it over the editor while you code.
 - Expand a card (`⌘↵`) to read everything, including the anchored block's current code.
   Links open with a single click.
+
+### Break a task into subtasks
+
+![The Tasklane list with "Sessions that survive a restart" open over its three subtasks, one of them done, tied to it by guide lines, and the 1/3 counter on the parent card](docs/marketplace/11-break-tasks-into-subtasks.png)
+
+- **Add Subtask** (`⌘⇧N`, or right-click a task) creates a task inside another, as deep as you
+  need. Each subtask keeps its own state, priority, tags, due date and code anchors.
+- The parent card counts what is done: click `▸ 1/3` to show its subtasks, tied to it by guide
+  lines. A subtask in a state other than the tab's says which one.
+- Already have the tasks? Select them and choose **Subtasks ▸ Make Subtask Of…**,
+  then pick the parent from the same cards as the list. **Make Top-Level Task**
+  takes them out again.
+- Completing a parent offers to complete its open subtasks, and reopening a subtask offers to
+  reopen its parent. Deleting a parent lets you keep its subtasks or delete them too. Each is a
+  single `⌘Z`.
 
 ### Every state at a glance
 
@@ -109,8 +125,8 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
 - Complete, bookmark, move, change the priority, due date or tags, or delete a whole
   selection as **one operation**. Past ten tasks it runs in the background, and cancelling
   rolls it all back.
-- **Real undo and redo** (`⌘Z` / `⌘⇧Z`) for everything you do in the list. Deleting
-  doesn't ask: it offers *Undo* instead.
+- **Real undo and redo** (`⌘Z` / `⌘⇧Z`) for list operations. Deleting offers *Undo*;
+  deleting a parent also asks before detaching its children.
 - Keyboard all the way: `Space` completes, `1`–`9` sets the priority, `⇧⌥←/→` moves to the
   previous or next state.
 
@@ -147,6 +163,15 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
   jump there.
 - A reminder for what's due today or overdue in the repository you're in, at most once a
   day for each task.
+
+### Notes next to your tasks
+
+![The Notes view of the tool window: four notes with their code anchors, tags and a half-done checklist, without state, priority or due date](docs/marketplace/12-notes-next-to-your-tasks.png)
+
+Not everything worth writing down is work to do. **Notes** (3.0.0) live in their own view of
+the Tasklane window, one click away from your tasks: Markdown, tags, code anchors,
+screenshots and checklists like a task, but **no state, priority or due date**. Agents get
+`tasklane_list_notes` and `tasklane_create_note` over MCP.
 
 ### And also
 
@@ -194,6 +219,7 @@ On Windows and Linux, `⌘` is `Ctrl` and `⌥` is `Alt`. Every action is listed
 | `⇧⇧` | Search tasks in Search Everywhere | Anywhere |
 | `⌘K` | Focus the search field | Tool window |
 | `⌘N` | New task in the current state | Task list |
+| `⌘⇧N` | New subtask of the selected task | Task list |
 | `Enter` | Edit the task | Task list |
 | `Space` | Complete / reopen | Task list |
 | `1` … `9` | Set the priority | Task list |
@@ -216,6 +242,11 @@ For an optional shortcut that works while another application is focused, see
 | `.idea/tasklane.xml` | States, priorities and tag colours | **Yes**, to share with your team |
 | `.idea/tasklane/` | Tasks (SQLite), the daily backup and screenshots | No, it ships its own `.gitignore` |
 | `workspace.xml` | Your preferences: open tab, filter, reminders… | No |
+
+Task hierarchies use database schema 2 and XML format 2. Older Tasklane versions open the
+new database read-only and cannot import the new XML format; keep a backup before
+downgrading. Current versions continue to read version 1 data. XML and ZIP archives
+preserve parent IDs; text and CSV exports show descendants with indentation.
 
 ## Building from source
 

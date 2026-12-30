@@ -4,7 +4,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
-import com.tasklane.domain.command.TaskCommand
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
 
@@ -37,14 +37,18 @@ internal class QuickAddAction : DumbAwareAction() {
     }
 
     override fun actionPerformed(e: AnActionEvent) {
+        // Siempre una tarea, también con la ventana en las notas: las notas tienen su propio
+        // atajo, *Quick Add Note* (3.0.0).
         createTask(e.project ?: return)
     }
 
     companion object {
+
         // Both entry points run on the EDT. Keep a held system key from nesting modal editors.
         private val editing = mutableSetOf<Project>()
 
-        fun createTask(project: Project) {
+        /** @param note crear una nota (3.0.0) y no una tarea. Lo pasa *Quick Add Note*. */
+        fun createTask(project: Project, note: Boolean = false) {
             if (project.isDisposed || project in editing) return
             val service = TaskService.getInstance(project)
             val snapshot = service.snapshot.value
@@ -53,17 +57,33 @@ internal class QuickAddAction : DumbAwareAction() {
             if (service.isReadOnly(repo)) return
             editing.add(project)
             try {
-                val dialog = TaskEditDialog(project, snapshot.config, repo)
-                if (!dialog.showAndGet() || project.isDisposed || service.isReadOnly(repo)) return
-                service.apply(
-                    TaskCommand.Create(
-                        repo, dialog.body, dialog.stateId, dialog.priorityId, dialog.tags, dialog.dueDate,
-                        anchors = dialog.anchors,
-                    ),
-                )
+                TaskEditDialog(
+                    project,
+                    snapshot.config,
+                    repo,
+                    initialState = if (note) TasklaneConfig.NOTE else null,
+                ) { !project.isDisposed && service.applyAll(it.companions + it.fields.create(repo), wait = true) }.show()
             } finally {
                 editing.remove(project)
             }
         }
+    }
+}
+
+/**
+ * *Quick Add Note* (3.0.0): el Quick Add de las notas, desde cualquier sitio del IDE, con su
+ * propio atajo —`⌃⌥⌘R`— para no confundirlo con el de las tareas.
+ */
+internal class QuickAddNoteAction : DumbAwareAction() {
+    override fun getActionUpdateThread() = ActionUpdateThread.BGT
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        e.presentation.isEnabled = project != null &&
+            TaskService.getInstance(project).let { !it.isReadOnly(it.snapshot.value.activeRepo) }
+    }
+
+    override fun actionPerformed(e: AnActionEvent) {
+        QuickAddAction.createTask(e.project ?: return, note = true)
     }
 }

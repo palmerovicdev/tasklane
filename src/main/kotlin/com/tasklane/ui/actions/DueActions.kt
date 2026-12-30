@@ -44,7 +44,7 @@ internal class DueActionGroup : DefaultActionGroup(), DumbAware {
 internal abstract class DuePresetAction(private val preset: DuePreset) : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         val due = due()
         e.presentation.isEnabled = panel != null &&
             panel.isSelectionEditable() &&
@@ -52,7 +52,7 @@ internal abstract class DuePresetAction(private val preset: DuePreset) : PanelAc
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.setDueSelected(due())
+        tasksPanelOf(e)?.setDueSelected(due())
     }
 
     private fun due(): Instant {
@@ -72,11 +72,11 @@ internal class DueNextWeekAction : DuePresetAction(DuePreset.NEXT_WEEK)
 internal class PickDueAction : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        e.presentation.isEnabled = panelOf(e)?.isSelectionEditable() == true
+        e.presentation.isEnabled = tasksPanelOf(e)?.isSelectionEditable() == true
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.pickDueSelected()
+        tasksPanelOf(e)?.pickDueSelected()
     }
 }
 
@@ -84,13 +84,13 @@ internal class PickDueAction : PanelAction() {
 internal class ClearDueAction : PanelAction() {
 
     override fun update(e: AnActionEvent) {
-        val panel = panelOf(e)
+        val panel = tasksPanelOf(e)
         e.presentation.isEnabled = panel != null &&
             panel.isSelectionEditable() &&
             panel.selectedTasks().any { it.dueDate != null }
     }
 
     override fun actionPerformed(e: AnActionEvent) {
-        panelOf(e)?.setDueSelected(null)
+        tasksPanelOf(e)?.setDueSelected(null)
     }
 }

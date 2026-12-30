@@ -21,7 +21,7 @@ import java.nio.file.Path
  * tabla, celdas con su registro— y reconoce cada tabla **por la forma de sus filas**, que
  * es lo único que no depende del esquema:
  *
- * - `task`: 24 columnas —siete de texto seguidas de catorce enteros y un texto—, con el id en la segunda.
+ * - `task`: 25 columnas (24 antes de parent_id) —siete de texto seguidas de catorce enteros y dos textos—, con el id en la segunda.
  * - `tag`: 10 columnas: cuatro de texto y seis enteros.
  * - `anchor`: 7 columnas (6 antes de `span`): id, entero, texto, dos enteros y texto.
  *
@@ -44,7 +44,7 @@ import java.nio.file.Path
 internal object RawSalvage {
 
     class Salvaged(
-        /** Filas de `task` con las 24 columnas, `seq` (el rowid) primero. */
+        /** Filas de `task` con las 25 columnas, `seq` (el rowid) primero. */
         val tasks: List<Array<Any>>,
         val tags: List<Array<Any>>,
         val anchors: List<Array<Any>>,
@@ -54,7 +54,7 @@ internal object RawSalvage {
         val isEmpty: Boolean get() = tasks.isEmpty()
     }
 
-    const val TASK_COLUMNS = 24
+    const val TASK_COLUMNS = 25
     const val TAG_COLUMNS = 10
     const val ANCHOR_COLUMNS = 7
 
@@ -101,7 +101,7 @@ internal object RawSalvage {
                                 val id = row.values[1] as String
                                 val old = tasks[id]
                                 if (old == null || (row.values[15] as Long) > (old[15] as Long)) {
-                                    tasks[id] = Array(TASK_COLUMNS) { i -> if (i == 0) row.rowid else row.values[i]!! }
+                                    tasks[id] = Array(TASK_COLUMNS) { i -> if (i == 0) row.rowid else row.values.getOrNull(i) ?: "" }
                                 }
                             }
 
@@ -136,7 +136,8 @@ internal object RawSalvage {
 
     private fun isTask(row: Row): Boolean {
         val v = row.values
-        if (v.size != TASK_COLUMNS) return false
+        if (v.size != TASK_COLUMNS && v.size != TASK_COLUMNS - 1) return false
+        if (v.size == TASK_COLUMNS && v[24] !is String) return false
         val id = v[1] as? String ?: return false
         if (!isId(id)) return false
         // repo, título, cuerpo, etiquetas, ficheros, estado y prioridad son texto…

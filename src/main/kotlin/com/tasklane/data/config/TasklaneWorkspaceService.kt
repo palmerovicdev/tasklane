@@ -53,6 +53,10 @@ class TasklaneWorkspaceService : PersistentStateComponent<TasklaneWorkspaceServi
         @Attribute
         var selectedState: String? = null
 
+        /** Si la ventana enseñaba las notas y no las tareas (3.0.0). */
+        @Attribute
+        var showingNotes: Boolean = false
+
         @Attribute
         var anchorMarker: String? = null
 
@@ -102,6 +106,13 @@ class TasklaneWorkspaceService : PersistentStateComponent<TasklaneWorkspaceServi
         get() = state.selectedState?.takeIf { it.isNotBlank() }
         set(value) {
             state.selectedState = value
+        }
+
+    /** Si la ventana enseña las notas (3.0.0). Se recuerda como el estado abierto. */
+    var showingNotes: Boolean
+        get() = state.showingNotes
+        set(value) {
+            state.showingNotes = value
         }
 
     /**

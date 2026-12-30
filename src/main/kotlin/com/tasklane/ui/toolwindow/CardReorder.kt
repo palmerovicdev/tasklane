@@ -132,7 +132,7 @@ internal class CardReorder(
         val row = rowAtHeight(tree, y)
         if (row < 0) return null
         val over = tree.getPathForRow(row)?.lastPathComponent as? TaskNode ?: return null
-        if (over.parent !== node.parent) return null
+        if (over.parent !== node.parent || node.isSubtask) return null
         val bounds: Rectangle = tree.getRowBounds(row) ?: return null
         val after = y >= bounds.y + bounds.height / 2
 

@@ -88,6 +88,67 @@ ICONS = {
   <path d="M2.5 10.25H13.5" stroke="{C}" stroke-width="1.3" stroke-linecap="round"/>
   <path d="M5.5 13H13.5" stroke="{C}" stroke-linecap="round"/>
 """,
+    # Una tarea y dos colgando de ella: el submenu *Subtasks*.
+    "subtasks": """
+  <rect x="2.5" y="2.5" width="6" height="3" rx="1" stroke="{C}"/>
+  <path d="M4.5 5.5V12H7.5" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M4.5 8.5H7.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M9.5 8.5H13.5" stroke="{C}" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M9.5 12H13.5" stroke="{C}" stroke-width="1.3" stroke-linecap="round"/>
+""",
+    # La misma rama con un mas al final.
+    "subtask_add": """
+  <rect x="2.5" y="2.5" width="6" height="3" rx="1" stroke="{C}"/>
+  <path d="M4.5 5.5V10.5H7" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M11.25 8V13" stroke="{C}" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M8.75 10.5H13.75" stroke="{C}" stroke-width="1.3" stroke-linecap="round"/>
+""",
+    # Una flecha que entra debajo de la tarea, y la que sale de ella.
+    "subtask_into": """
+  <rect x="2.5" y="2.5" width="6" height="3" rx="1" stroke="{C}"/>
+  <path d="M4.5 5.5V10.5H13" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M10.5 8L13 10.5L10.5 13" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+""",
+    # Ver subtask_into.
+    "subtask_out": """
+  <rect x="7.5" y="10.5" width="6" height="3" rx="1" stroke="{C}"/>
+  <path d="M10.5 8.5V5H3" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M5.5 2.5L3 5L5.5 7.5" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+""",
+    # El calendario de `calendar.svg` con lo que distingue a cada plazo: el dia, la flecha al
+    # siguiente, la semana y la fila de abajo.
+    "due_today": """
+  <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" stroke="{C}"/>
+  <path d="M2.5 6.5H13.5" stroke="{C}"/>
+  <path d="M5.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M10.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <circle cx="8" cy="10" r="1.5" fill="{C}"/>
+""",
+    # Ver due_today.
+    "due_tomorrow": """
+  <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" stroke="{C}"/>
+  <path d="M2.5 6.5H13.5" stroke="{C}"/>
+  <path d="M5.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M10.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M5.5 10H10.5M8.75 8.25L10.5 10L8.75 11.75" stroke="{C}" stroke-linecap="round" stroke-linejoin="round"/>
+""",
+    # Ver due_today.
+    "due_week": """
+  <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" stroke="{C}"/>
+  <path d="M2.5 6.5H13.5" stroke="{C}"/>
+  <path d="M5.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M10.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M5 10H11" stroke="{C}" stroke-width="1.6" stroke-linecap="round"/>
+""",
+    # Ver due_today.
+    "due_next_week": """
+  <rect x="2.5" y="3.5" width="11" height="10" rx="1.5" stroke="{C}"/>
+  <path d="M2.5 6.5H13.5" stroke="{C}"/>
+  <path d="M5.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M10.5 1.5V3.5" stroke="{C}" stroke-linecap="round"/>
+  <path d="M5 8.75H11" stroke="{C}" stroke-linecap="round" stroke-opacity="0.45"/>
+  <path d="M5 11.25H11" stroke="{C}" stroke-width="1.6" stroke-linecap="round"/>
+""",
 }
 
 for name, body in ICONS.items():

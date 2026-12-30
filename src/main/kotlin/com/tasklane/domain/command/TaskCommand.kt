@@ -45,6 +45,7 @@ sealed interface TaskCommand {
          * `null` == uno nuevo, que es lo que quiere todo lo demás.
          */
         val id: TaskId? = null,
+        val parentId: TaskId? = null,
     ) : RepoScoped
 
     /**
@@ -76,7 +77,8 @@ sealed interface TaskCommand {
      * el distintivo de prioridad y el marcador cambian **una** cosa, y para eso son.
      * Lo que no tenía sentido era componer una edición con ellos.
      *
-     * Cada campo es opcional con el sentido de «no lo toques»: [dueDate] es
+     * Cada campo es opcional con el sentido de «no lo toques», y el diálogo sólo pasa los que
+     * el usuario tocó —ver [TaskFields]—: [dueDate] es
      * `Optional`-como-envoltorio y no un `Instant?` porque aquí `null` significaría
      * las dos cosas a la vez —«no lo toques» y «quítale la fecha»— y quitar una fecha
      * de vencimiento tiene que poder pedirse.
@@ -90,6 +92,7 @@ sealed interface TaskCommand {
         val tags: List<String>? = null,
         val dueDate: Optional<Instant>? = null,
         val anchors: List<CodeAnchor>? = null,
+        val parentId: Optional<TaskId>? = null,
     ) : RepoScoped
 
     data class ChangeState(override val repo: RepoKey, val id: TaskId, val stateId: StateId) : RepoScoped
@@ -219,6 +222,9 @@ sealed interface TaskCommand {
 
     data class ReassignPriority(val from: PriorityId, val to: PriorityId) : TaskCommand
 
+    /** Devuelve lo aparcado cuyo origen existe. Lo emite el servicio al arrancar. Ver [Mutation.Unpark]. */
+    data object Unpark : TaskCommand
+
     /**
      * Un fichero o un directorio cambió de sitio dentro del IDE, y las anclas de [ids] se
      * van con él (2.13.0). Lo emite `AnchorFiles` al ver el evento de mover o renombrar;
@@ -282,8 +288,10 @@ sealed interface TaskCommand {
      * buscando en todos, una misma lista mezcla filas de varios. Cada comando de dentro
      * sigue diciendo el suyo.
      *
-     * Sólo comandos que **tocan tareas existentes**: [Create] y [ForgetRepo] no caben,
-     * porque ni tienen una fila que leer antes ni se componen con nada.
+     * Sólo comandos que **tocan tareas existentes**, más **un** [Create]: el de una subtarea
+     * que nace bajo un padre cerrado, que va con lo que lo reabre para que sea un solo paso de
+     * `⌘Z`. Varios se quedarían con el mismo `order`; para eso está [CreateMany]. [ForgetRepo]
+     * no cabe, porque no se compone con nada.
      *
      * [Move] sí cabe, y va **después** de lo demás aunque llegue antes (2.17.0): soltar una
      * tarjeta en otra columna del tablero es `ChangeState` y `Move` en el mismo lote, y
@@ -291,8 +299,8 @@ sealed interface TaskCommand {
      */
     data class Batch(val commands: List<RepoScoped>) : TaskCommand {
         init {
-            require(commands.none { it is Create || it is ForgetRepo }) {
-                "Batch sólo compone comandos sobre tareas existentes"
+            require(commands.none { it is ForgetRepo } && commands.count { it is Create } <= 1) {
+                "Batch sólo compone comandos sobre tareas existentes y, como mucho, un alta"
             }
         }
     }

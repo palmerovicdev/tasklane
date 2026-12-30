@@ -21,6 +21,7 @@ import com.tasklane.domain.model.CheckBox
 import com.tasklane.domain.model.CodeAnchor
 import com.tasklane.domain.model.DetailBlock
 import com.tasklane.domain.model.RepoKey
+import com.tasklane.domain.model.StateId
 import com.tasklane.domain.model.TagColor
 import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
@@ -30,6 +31,7 @@ import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.query.TermHits
 import com.tasklane.domain.text.ImageRefParser
 import com.tasklane.domain.text.InlineMarkdown
+import com.tasklane.paging.ChildProgress
 import com.tasklane.ui.common.GroupLabels
 import com.tasklane.ui.common.PriorityDot
 import com.tasklane.ui.common.StateIcons
@@ -55,6 +57,7 @@ import javax.swing.JTree
 import javax.swing.JViewport
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.plaf.basic.BasicTreeUI
+import javax.swing.tree.TreePath
 
 /**
  * Pinta una tarjeta de tarea y las cabeceras de los grupos.
@@ -115,12 +118,21 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
 
     var config: TasklaneConfig = TasklaneConfig.DEFAULT
 
+    /** The state of the tab: a subtask in any other one names its own. See [renderChips]. */
+    var listState: StateId? = null
+
     /**
      * El nombre del estado sobra cuando la pestaña ya es ese estado. Se mantiene el
      * interruptor porque la vista de lista única —estados como nodos raíz— sí lo
      * necesita.
      */
     var showStateName: Boolean = false
+
+    /**
+     * The card is only there to be chosen: without the buttons on its right nor the copy one,
+     * which act on the task. Their place goes to the title. See `TaskCardPicker`.
+     */
+    var picking: Boolean = false
 
     /**
      * Los términos de texto libre de la búsqueda en curso, ya normalizados, o nada. Es lo
@@ -323,6 +335,19 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
     private val anchorChips = List(MAX_ANCHORS) { chip() }
     private val anchorIcons = List(MAX_ANCHORS) { chip() }
 
+    /**
+     * How many subtasks are done, and the arrow that shows or hides them. First in the line and
+     * never dropped, like the priority: it is the only way into the branch. It lives here and
+     * not next to the card's own arrow because two arrows side by side read as one control,
+     * and because here it takes no width from the title and `Tab` reaches it.
+     */
+    private val subtaskChip = chip()
+    private val subtaskIcon = chip()
+
+    /** The state of a subtask, when it is not the one of the tab. See [renderChips]. */
+    private val stateChip = chip()
+    private val stateIcon = chip()
+
     /** Lo que responde al clic sobre un gemelo de sólo icono. Ver [priorityChip]. */
     private val iconTags = IdentityHashMap<SimpleColoredComponent, Any>()
 
@@ -412,11 +437,17 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // centro. Se sustituye el centro por la pila de líneas.
         remove(textRenderer)
         lines.add(textRenderer)
+        meta.add(subtaskChip)
+        meta.add(subtaskIcon)
+        ChipRow.keep(subtaskChip, subtaskIcon)
         meta.add(linkCount)
         meta.add(imageCount)
         meta.add(priorityChip)
         meta.add(priorityIcon)
         ChipRow.keep(priorityChip, priorityIcon)
+        meta.add(stateChip)
+        meta.add(stateIcon)
+        ChipRow.keep(stateChip, stateIcon)
         anchorChips.zip(anchorIcons) { chip, icon ->
             meta.add(chip)
             meta.add(icon)
@@ -513,8 +544,9 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
                 for (extra in extraLines) {
                     extra.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, row, hasFocus)
                 }
+                renderSubtasks(tree, value, selected)
                 renderDetail(tree, value.task, selected)
-                renderChips(tree, value.task, selected)
+                renderChips(tree, value, selected)
             }
         }
     }
@@ -534,6 +566,8 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         extraLines.forEach { it.isVisible = false }
         imageViews.forEach { it.isVisible = false }
         pendingImagesShown = false
+        drop(subtaskChip, subtaskIcon)
+        drop(stateChip, stateIcon)
         linkCount.isVisible = false
         imageCount.isVisible = false
         copyButton.isVisible = false
@@ -594,14 +628,18 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         val state = config.stateOrDefault(task.stateId)
 
         border = cardBorder
+        // Una nota (3.0.0) no se completa ni tiene prioridad: ni casilla ni franja. La
+        // casilla se esconde aquí, antes de medir, porque [availableWidth] le descuenta su
+        // ancho sólo si se ve, y así el título de la nota gana ese sitio.
+        threeStateCheckBox.isVisible = !task.isNote
         // JBColor resuelve claro/oscuro solo; por eso el modelo guarda ambos valores.
-        stripeColor = JBColor(priority.colorLight, priority.colorDark)
+        stripeColor = if (task.isNote) null else JBColor(priority.colorLight, priority.colorDark)
         cardColor = cardColorFor(tree)
         // Sobre una fila seleccionada el fondo lo pone el árbol: un recuadro propio
         // encima sería una mancha con otro color dentro de la selección.
         codeColor = if (selected) null else codeColorFor(tree)
         pendingHovered = row >= 0 && row == hoveredRow
-        renderActions(task, hovered = pendingHovered)
+        renderActions(task, hovered = pendingHovered, subtask = node.isSubtask)
 
         val titleStyle = if (state.terminal) {
             SimpleTextAttributes(SimpleTextAttributes.STYLE_STRIKEOUT, JBColor.GRAY)
@@ -1298,7 +1336,8 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
      * distintivo es su propio componente justo para poder llevar su icono: un
      * [SimpleColoredComponent] sólo tiene uno.
      */
-    private fun renderChips(tree: JTree, task: Task, selected: Boolean) {
+    private fun renderChips(tree: JTree, node: TaskNode, selected: Boolean) {
+        val task = node.task
         val foreground = RenderingUtil.getForeground(tree, selected)
         var next = 0
         fun chip(
@@ -1335,7 +1374,19 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // cabe, se queda el punto, que es el mismo color.
         val priority = config.priorityOrDefault(task.priorityId)
         val look = look(TagColor(priority.colorLight, priority.colorDark))
-        keep(priorityChip, priorityIcon, priority.name, PriorityDot.chip(priority), look.style, priority, foreground, look.fill)
+        if (task.isNote) drop(priorityChip, priorityIcon)
+        else keep(priorityChip, priorityIcon, priority.name, PriorityDot.chip(priority), look.style, priority, foreground, look.fill)
+
+        // A subtask is listed under its parent whatever its state, so the tab no longer says
+        // which one it is. Only when it differs: repeating the tab's name says nothing.
+        val state = config.stateOrDefault(task.stateId)
+        val named = !task.isNote && (node.isSubtask || picking) && state.id != listState
+        // In a narrow window only its icon stays: it is what tells a subtask in progress apart.
+        if (named) {
+            keep(stateChip, stateIcon, state.name, StateIcons.of(state, config.states), SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES, state, foreground)
+        } else {
+            drop(stateChip, stateIcon)
+        }
 
         // El sitio del código, detrás de la prioridad. Se pinta con el color de enlace
         // porque se pulsa como un enlace: lo que parece pulsable, lo es.
@@ -1390,19 +1441,42 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         if (task.repo != activeRepo) {
             repoNames[task.repo]?.let { chip(it, null, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES) }
         }
-        if (showStateName) {
+        if (showStateName && !task.isNote && !named) {
             chip(config.stateOrDefault(task.stateId).name, null, SimpleTextAttributes.GRAYED_SMALL_ATTRIBUTES)
         }
 
-        copyButton.clear()
-        copyButton.icon = AllIcons.Actions.Copy
-        copyButton.foreground = foreground
-        copyButton.isVisible = true
-        iconTags[copyButton] = CopyTask(task)
+        copyButton.isVisible = !picking
+        if (picking) {
+            iconTags.remove(copyButton)
+        } else {
+            copyButton.clear()
+            copyButton.icon = AllIcons.Actions.Copy
+            copyButton.foreground = foreground
+            iconTags[copyButton] = CopyTask(task)
+        }
 
         for (index in next until chips.size) chips[index].isVisible = false
         // La prioridad está en todas: la línea también.
         meta.isVisible = true
+    }
+
+    /** See [subtaskChip]. In the regular text color and not in gray: it is a control. */
+    private fun renderSubtasks(tree: JTree, node: TaskNode, selected: Boolean) {
+        val progress = node.childProgress?.takeIf { it.total > 0 } ?: return drop(subtaskChip, subtaskIcon)
+        val path = TreePath(node.path)
+        val open = tree.isExpanded(path)
+        val tag = SubtasksTag(path, progress, open)
+        // The whole counter answers, also the gap between the arrow and the number.
+        iconTags[subtaskChip] = tag
+        keep(
+            subtaskChip,
+            subtaskIcon,
+            "${progress.done}/${progress.total}",
+            if (open) AllIcons.General.ArrowDown else AllIcons.General.ArrowRight,
+            SimpleTextAttributes(SimpleTextAttributes.STYLE_SMALLER, null),
+            tag,
+            RenderingUtil.getForeground(tree, selected),
+        )
     }
 
     /** La letra y el relleno de la pastilla de [color]. Ver [tagLooks]. */
@@ -1454,7 +1528,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
      * frase que cabe justa en una línea se partiría en dos al pasar el ratón por
      * encima — la fila entera dando un salto por acercarse a ella.
      */
-    private fun renderActions(task: Task, hovered: Boolean) {
+    private fun renderActions(task: Task, hovered: Boolean, subtask: Boolean) {
         bookmarkActive = task.bookmarked || hovered
         menuActive = hovered
         bookmark.icon = when {
@@ -1463,9 +1537,12 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
             else -> EmptyIcon.ICON_16
         }
         more.icon = if (hovered) AllIcons.Actions.More else EmptyIcon.ICON_16
-        stateActive = hovered
-        state.icon = if (hovered) StateIcons.of(config.stateOrDefault(task.stateId), config.states) else EmptyIcon.ICON_16
-        val grab = reorderable || movable
+        // Una nota no tiene estado al que pasar: el botón no se enciende ni se pulsa.
+        stateActive = hovered && !task.isNote
+        state.icon = if (stateActive) StateIcons.of(config.stateOrDefault(task.stateId), config.states) else EmptyIcon.ICON_16
+        // Subtasks order themselves by priority and date: a grip there would promise a place
+        // the list is not going to respect. On the board it still carries them to a column.
+        val grab = (reorderable && !subtask) || movable
         gripActive = grab
         grip.icon = if (grab && hovered) AllIcons.General.Drag else EmptyIcon.ICON_16
         grip.isVisible = grab
@@ -1476,7 +1553,8 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
         // medida que lo decidió.
         expandActive = false
         expand.icon = EmptyIcon.ICON_16
-        actions.isVisible = true
+        actions.isVisible = !picking
+        handles.isVisible = !picking
     }
 
     /**
@@ -1779,6 +1857,7 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
             is CodeCopy -> Hotspot.CopyCode(tag.text)
             is CheckTag -> Hotspot.Check(tag.task, tag.offset)
             is TagChip -> Hotspot.Tag(tag.name)
+            is SubtasksTag -> Hotspot.Subtasks(tag.path, tag.progress, tag.open)
             else -> null
         }
 
@@ -1869,7 +1948,12 @@ internal class TaskTreeRenderer : CheckboxTree.CheckboxTreeCellRenderer() {
 
         /** Una etiqueta de la línea de distintivos (P30): filtra por ella. */
         class Tag(val name: String) : Hotspot
+
+        /** The subtask counter: shows or hides the branch at [path]. */
+        class Subtasks(val path: TreePath, val progress: ChildProgress, val open: Boolean) : Hotspot
     }
+
+    private class SubtasksTag(val path: TreePath, val progress: ChildProgress, val open: Boolean)
 
     private class CopyTask(val task: Task)
 

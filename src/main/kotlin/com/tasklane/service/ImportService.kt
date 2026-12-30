@@ -35,10 +35,9 @@ import java.util.Date
  *    clasifica contra lo que ya hay —[ImportMerge]—. Es una pasada de lectura.
  * 2. **Un resumen** con las cuentas: cuántas nuevas, cuántas se actualizan, cuántas ya
  *    estaban. Si no hay nada que escribir se dice y ahí se acaba.
- * 3. **Importar**: primero una copia de la base (`tasklane.db.before-import`), después las
- *    tareas a tandas y por último las imágenes que aún no estén. Cancelable: lo escrito
- *    hasta ahí es válido, porque cada tanda es una transacción y la regla por id hace que
- *    repetir la importación complete lo que falte sin duplicar nada.
+ * 3. **Importar**: first back up the database, then merge task chunks and record missing
+ *    images in one transaction. Cancellation rolls back database changes, although newly
+ *    copied image files may remain unreferenced for later reconciliation.
  *
  * Nada de esto sustituye ni vacía el repositorio: importar **suma**.
  */
@@ -141,6 +140,7 @@ class ImportService(private val project: Project) {
         var failedImages = 0
         var backup: Path? = null
         var failure: Throwable? = null
+        var cancelled = false
 
         ProgressManager.getInstance().run(
             object : ProgressTask.Backgroundable(project, TasklaneBundle.message("import.progress", ref.displayName), true) {
@@ -150,48 +150,54 @@ class ImportService(private val project: Project) {
                         backup = service.backupBeforeImport()
                         withTasks(prepared.archive) { reader, tasks ->
                             val total = reader.manifest.tasks.coerceAtLeast(1)
-                            var seen = 0
-                            val result = TasksXmlReader.read(tasks, ref.key, cancelled = { indicator.isCanceled }) { chunk ->
-                                service.planImport(ref.key, chunk)?.let {
-                                    service.applyImport(it)
-                                    counts += it.counts
-                                }
-                                seen += chunk.size
-                                indicator.fraction = seen.toDouble() / total * 0.8
-                            }
-                            if (result is TasksXmlReader.Result.Cancelled) return@withTasks
-                            check(result is TasksXmlReader.Result.Done) { describe(result) }
-
-                            indicator.text = TasklaneBundle.message("import.images")
-                            val temp = Files.createTempDirectory("tasklane-import-img")
-                            try {
-                                val ids = reader.attachmentIds()
-                                ids.forEachIndexed { i, id ->
+                            counts = service.withAtomicImport(ref.key) { store, config ->
+                                val imported = ImportMerge.importFile(
+                                    store, ref.key, config, tasks,
+                                    cancelled = { indicator.isCanceled },
+                                    onChunk = { seen -> indicator.fraction = seen.toDouble() / total * 0.8 },
+                                )
+                                indicator.checkCanceled()
+                                indicator.text = TasklaneBundle.message("import.images")
+                                val temp = Files.createTempDirectory("tasklane-import-img")
+                                try {
+                                    val ids = reader.attachmentIds()
+                                    ids.forEachIndexed { i, id ->
+                                        indicator.checkCanceled()
+                                        indicator.fraction = 0.8 + 0.2 * (i + 1) / ids.size
+                                        if (attachments.file(ref.key, id) != null) return@forEachIndexed
+                                        val file = temp.resolve(id.value)
+                                        reader.extractAttachment(id, file)
+                                        if (attachments.attachFile(ref.key, file) == id) {
+                                            check(store.hasRecordedBlob(ref.key, id)) { "Could not register an imported attachment." }
+                                            images++
+                                        } else {
+                                            failedImages++
+                                        }
+                                        Files.deleteIfExists(file)
+                                    }
                                     indicator.checkCanceled()
-                                    indicator.fraction = 0.8 + 0.2 * (i + 1) / ids.size
-                                    if (attachments.file(ref.key, id) != null) return@forEachIndexed
-                                    val file = temp.resolve(id.value)
-                                    reader.extractAttachment(id, file)
-                                    // Se guarda por sus bytes: el id sale del contenido, así que tiene que
-                                    // salir el mismo. Si no, la tarea que la nombra seguiría rota.
-                                    if (attachments.attachFile(ref.key, file) == id) images++ else failedImages++
-                                    Files.deleteIfExists(file)
+                                } finally {
+                                    temp.toFile().deleteRecursively()
                                 }
-                            } finally {
-                                temp.toFile().deleteRecursively()
+                                imported
                             }
                         }
                     } catch (e: Throwable) {
-                        if (e is com.intellij.openapi.diagnostic.ControlFlowException) throw e
+                        if (e is com.intellij.openapi.diagnostic.ControlFlowException || e is java.util.concurrent.CancellationException) {
+                            cancelled = true
+                            throw e
+                        }
                         failure = e
                     }
                 }
 
                 override fun onFinished() {
+                    if (cancelled) return
                     failure?.let { return fail(it) }
                     val note = if (failedImages > 0) " " + TasklaneBundle.message("import.done.imagesFailed", failedImages) else ""
+                    val detached = if (counts.detached > 0) " " + TasklaneBundle.message("import.done.detached", counts.detached) else ""
                     notify(
-                        TasklaneBundle.message("import.done", counts.added, counts.updated, images) + note,
+                        TasklaneBundle.message("import.done", counts.added, counts.updated, images) + note + detached,
                         NotificationType.INFORMATION,
                         backup,
                     )

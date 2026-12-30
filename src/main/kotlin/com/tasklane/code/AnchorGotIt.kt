@@ -2,6 +2,7 @@ package com.tasklane.code
 
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
+import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.editor.EditorKind
 import com.intellij.openapi.editor.LogicalPosition
@@ -53,7 +54,8 @@ internal class AnchorGotIt(
 
     private fun show(anchors: List<CodeAnchor>) {
         if (style() == AnchorMarkerStyle.OFF) return
-        val editor = FileEditorManager.getInstance(project).selectedTextEditor ?: return
+        // The service and not `getInstance`: compiled against 2026.3 it goes through a companion 2026.1 lacks.
+        val editor = project.service<FileEditorManager>().selectedTextEditor ?: return
         if (editor.isDisposed || editor.editorKind != EditorKind.MAIN_EDITOR) return
         val file = FileDocumentManager.getInstance().getFile(editor.document) ?: return
         val path = CodeAnchors.pathOf(project, file)

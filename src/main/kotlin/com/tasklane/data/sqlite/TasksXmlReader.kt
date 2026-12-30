@@ -205,6 +205,7 @@ internal object TasksXmlReader {
                 anchors = anchors,
                 dueDate = attributes["dueDate"]?.toLongOrNull()?.let(Instant::ofEpochMilli),
                 bookmarked = attributes["bookmarked"].toBoolean(),
+                parentId = attributes["parentId"]?.takeIf(String::isNotBlank)?.let(::TaskId),
                 // Lo que escribió una versión futura vuelve a salir intacto.
                 extra = attributes.filterKeys { it !in TasksCodec.KNOWN_ATTRS },
             )
