@@ -339,4 +339,18 @@ class UndoRoundTripTest {
         assertEquals(task("a").body, ide.task(TaskId("a"))!!.body)
         assertEquals(TaskId("madre"), ide.task(TaskId("a"))!!.parentId)
     }
+
+    /** La base devuelve las etiquetas ordenadas, y no como se añadieron. */
+    @Test
+    fun `anadir una etiqueta que va antes que las otras se deshace y se rehace`() = withOther { ide, _ ->
+        ide.recorded(TaskCommand.Create(REPO, "una", tags = listOf("ui"), id = TaskId("t")))
+        val added = ide.recorded(TaskCommand.AddTags(REPO, TaskId("t"), listOf("api")))
+        assertEquals(listOf("api", "ui"), ide.task(TaskId("t"))!!.tags)
+
+        val undone = ide.recorded(TaskCommand.Revert(added))
+        assertEquals(listOf("ui"), ide.task(TaskId("t"))!!.tags)
+
+        ide.recorded(TaskCommand.Revert(undone))
+        assertEquals(listOf("api", "ui"), ide.task(TaskId("t"))!!.tags)
+    }
 }

@@ -240,4 +240,17 @@ class BlobTableTest {
         assertEquals(1, store.blobStatsOf(REPO).count)
         assertEquals(now.toEpochMilli(), store.chore("blob.fsck:root")?.at)
     }
+
+    /**
+     * Pegar otra vez una captura vieja que ya no nombra nadie: el fichero es el mismo y la fila
+     * también. Sin renovar la fecha, el recolector podía llevársela con el diálogo aún abierto.
+     */
+    @Test
+    fun `volver a pegarlo le da otra vez su periodo de gracia`() = withStore { store, _ ->
+        store.recordBlob(REPO, blob('a'), old.toEpochMilli())
+        store.recordBlob(REPO, blob('a', at = now), now.toEpochMilli())
+
+        val cutoff = now.minus(Duration.ofHours(24)).toEpochMilli()
+        assertEquals(0, store.collectibleBlobs(REPO, cutoff, 10).size)
+    }
 }

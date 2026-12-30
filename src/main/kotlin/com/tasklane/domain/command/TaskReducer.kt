@@ -596,7 +596,8 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             priorityId = back(now.priorityId, before.priorityId, after.priorityId),
             updatedAt = back(now.updatedAt, before.updatedAt, after.updatedAt),
             completedAt = back(now.completedAt, before.completedAt, after.completedAt),
-            tags = back(now.tags, before.tags, after.tags),
+            // Sin mirar el orden: la base las devuelve ordenadas, y no como se añadieron.
+            tags = if (back(now.tags.toSet(), before.tags.toSet(), after.tags.toSet()) == now.tags.toSet()) now.tags else before.tags,
             anchors = back(now.anchors, before.anchors, after.anchors),
             dueDate = back(now.dueDate, before.dueDate, after.dueDate),
             bookmarked = back(now.bookmarked, before.bookmarked, after.bookmarked),
