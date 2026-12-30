@@ -260,6 +260,7 @@ class TaskService(
         // hace el mantenimiento en segundo plano. Apuntado en la base y no en memoria
         // para que una comprobación que no llegue a terminar se repita.
         val store = store
+        db?.let(::watchDamage)
         if (db?.dirty == true && store != null && !store.readOnly) {
             runCatching { store.write { store.saveChore(StoreMaintenance.INTEGRITY_PENDING, nowMillis(), 0) } }
                 .onFailure { thisLogger().warn("Tasklane: no se pudo apuntar la comprobación de la base", it) }
@@ -1533,11 +1534,22 @@ class TaskService(
         )
     }
 
+    /**
+     * Daño visto por CUALQUIER conexión —una lectura de exportar, la búsqueda, el editor—: se
+     * apunta y se ofrece reparar, igual que cuando lo ve una escritura.
+     *
+     * **Aparte y no en el hilo que lo vio**: ése tiene cogida su conexión, y [markDamaged] pide
+     * [gate], que puede tener un comando que está esperando justo esa conexión.
+     */
+    private fun watchDamage(opened: TaskDb) {
+        opened.corruption.listener = { error ->
+            scope.launch(Dispatchers.IO) { markDamaged(error.message ?: error.javaClass.simpleName) }
+        }
+    }
+
     /** Pone una base ya abierta y sana en el servicio. Una sola vez: ver [db]. */
     private fun bind(opened: TaskDb) {
-        // Daño visto por CUALQUIER conexión —una lectura de exportar, la búsqueda, el editor—:
-        // se apunta y se ofrece reparar, igual que cuando lo ve una escritura.
-        opened.corruption.listener = { markDamaged(it.message ?: it.javaClass.simpleName) }
+        watchDamage(opened)
         synchronized(gate) {
             db = opened
             store = TaskStore(opened)
