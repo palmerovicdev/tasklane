@@ -35,6 +35,7 @@ import com.tasklane.data.config.TasklaneConfigService
 import com.tasklane.data.config.TasklaneWorkspaceService
 import com.tasklane.data.sqlite.Fts5Index
 import com.tasklane.data.sqlite.RepoSnapshot
+import com.tasklane.data.sqlite.Sql
 import com.tasklane.data.sqlite.SqlitePager
 import com.tasklane.data.sqlite.StoreMaintenance
 import com.tasklane.data.sqlite.TaskDb
@@ -669,7 +670,9 @@ class TaskService(
         val view = reducer.view(before, command)
         val store = store
 
-        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command)) {
+        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command) ||
+            reducer.isViewOnly(before.config, command)
+        ) {
             if (view !== before) _snapshot.value = view
             return
         }
@@ -733,6 +736,9 @@ class TaskService(
                     if (command is TaskCommand.ConfigChanged) configService.update(before.config)
                     notify(TasklaneBundle.message("notification.hierarchy.title"), e.message.orEmpty(), NotificationType.WARNING)
                 } else {
+                    // Otro programa tenía la base: no se escribió nada, y un `⌘Z` que no pudo
+                    // ser sigue en su pila para volver a pedirlo.
+                    if (Sql.isBusy(e)) onRejected?.invoke()
                     report(e)
                 }
                 null
@@ -1829,6 +1835,17 @@ class TaskService(
         if (StoreRecovery.isCorruption(error)) {
             thisLogger().warn("Tasklane: la base de tareas falló por daño al escribir", error)
             markDamaged(error.message ?: error.javaClass.simpleName)
+            return
+        }
+        if (Sql.isBusy(error)) {
+            // No es un fallo del plugin ni de la base: la tiene otro programa, por ejemplo la
+            // versión de terminal en mitad de una importación. Ver `Sql.BUSY_TIMEOUT_MS`.
+            thisLogger().warn("Tasklane: otro programa tiene reservada la base de tareas", error)
+            notify(
+                TasklaneBundle.message("notification.save.title"),
+                TasklaneBundle.message("notification.save.busy"),
+                NotificationType.WARNING,
+            )
             return
         }
         thisLogger().error("Tasklane: fallo al escribir en la base de tareas", error)

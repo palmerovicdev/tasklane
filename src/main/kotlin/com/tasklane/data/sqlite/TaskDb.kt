@@ -250,7 +250,10 @@ internal class TaskDb private constructor(
 
                 if (!future) {
                     for (pragma in TaskSchema.PRAGMAS) writer.execute(pragma)
-                    writer.transaction {
+                    // Con el esquema ya puesto todo esto son `IF NOT EXISTS` que no escriben, y
+                    // abrir el proyecto no puede esperar —ni fallar— porque otro programa
+                    // esté a mitad de una importación. Reservar la base sólo si hay que crearla.
+                    writer.transaction(immediate = version != TaskSchema.VERSION) {
                         val hadHierarchyCounter = writer.count(
                             "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'hierarchy_counter'",
                         ) > 0

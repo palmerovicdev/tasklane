@@ -364,6 +364,20 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
     }
 
     /**
+     * Si [command] sólo cambia la vista y no puede tocar ninguna fila: ver [view].
+     *
+     * Quien aplica lo pregunta para **no abrir una transacción**, que desde que otro programa
+     * puede tener la misma base reserva el turno de escribir: cambiar de repositorio no puede
+     * esperar a que el otro termine una importación, ni fallar porque no acabe.
+     */
+    fun isViewOnly(config: TasklaneConfig, command: TaskCommand): Boolean = when (command) {
+        is TaskCommand.RepositoriesChanged, is TaskCommand.SelectRepo -> true
+        // Se emite en cada arranque, y casi siempre no cambia nada.
+        is TaskCommand.ConfigChanged -> command.config.normalized() == config
+        else -> false
+    }
+
+    /**
      * Qué tareas hay que leer del almacén antes de planificar. Es la otra mitad del
      * cambio de alcance: el servicio carga **esto** y no el corpus.
      */

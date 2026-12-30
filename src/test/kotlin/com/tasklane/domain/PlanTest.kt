@@ -13,6 +13,7 @@ import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.domain.model.TasklaneSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -104,6 +105,27 @@ class PlanTest {
         for (command in casos) {
             assertTrue("$command no debería pedir nada", plan(command, a).isEmpty)
         }
+    }
+
+    /**
+     * Los que sólo cambian la vista se aplican sin abrir transacción —otro programa puede tener
+     * la base reservada—, así que lo que se diga de ellos tiene que ser verdad.
+     */
+    @Test
+    fun `lo que solo cambia la vista no pide ninguna fila, y lo demas no se da por visto`() {
+        val vista = listOf(
+            TaskCommand.SelectRepo(other),
+            TaskCommand.RepositoriesChanged(repositories),
+            TaskCommand.ConfigChanged(config),
+        )
+        for (command in vista) {
+            assertTrue("$command", reducer.isViewOnly(config, command))
+            assertTrue("$command", plan(command, task("a")).isEmpty)
+        }
+        assertFalse(reducer.isViewOnly(config, TaskCommand.ConfigChanged(config.copy(states = config.states.dropLast(1)))))
+        assertFalse(reducer.isViewOnly(config, TaskCommand.ToggleBookmark(repo, TaskId("a"))))
+        assertFalse(reducer.isViewOnly(config, TaskCommand.Unpark))
+        assertFalse(reducer.isViewOnly(config, TaskCommand.ForgetRepo(repo)))
     }
 
     /** Y ninguno de ésos cambia la vista tampoco: el mismo snapshot, no una copia igual. */

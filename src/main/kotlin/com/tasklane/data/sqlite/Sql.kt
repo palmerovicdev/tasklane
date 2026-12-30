@@ -1,6 +1,7 @@
 package com.tasklane.data.sqlite
 
 import org.sqlite.SQLiteConfig
+import org.sqlite.SQLiteException
 import java.nio.file.Path
 import java.sql.Connection
 import java.sql.PreparedStatement
@@ -45,10 +46,17 @@ import java.util.concurrent.locks.ReentrantLock
  * **Bloqueante.** Todo lo de aquí va fuera del EDT salvo las páginas de la lista, que son
  * un salto de índice y cincuenta filas — ver `SqlitePager`.
  */
-internal class Sql(file: Path, readOnly: Boolean = false, private val signal: CorruptionSignal? = null) : AutoCloseable {
+internal class Sql(
+    file: Path,
+    private val readOnly: Boolean = false,
+    private val signal: CorruptionSignal? = null,
+) : AutoCloseable {
 
     val connection: Connection = SQLiteConfig()
-        .apply { setReadOnly(readOnly) }
+        .apply {
+            setReadOnly(readOnly)
+            busyTimeout = BUSY_TIMEOUT_MS
+        }
         // `createConnection` y no `DriverManager`: el gestor de JDBC busca el driver con el
         // classloader de quien llama, y en un plugin ése no es el que tiene el driver.
         .createConnection("jdbc:sqlite:${file.toAbsolutePath()}")
@@ -138,12 +146,25 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
      * Con `BEGIN` y `COMMIT` escritos y no con `setAutoCommit(false)`: el driver, en ese
      * modo, abre otra transacción nada más confirmar, y una conexión que siempre tiene una
      * abierta es una conexión que sujeta el diario.
+     *
+     * **La de una conexión que escribe reserva la base desde el principio**, con
+     * `BEGIN IMMEDIATE`: otro programa puede tener abierto el mismo fichero —la versión de
+     * terminal—, y todo aquí es leer, planificar y escribir. Con un `BEGIN` a secas, lo que
+     * el otro confirmara entre la lectura y la escritura haría fallar la escritura con
+     * `SQLITE_BUSY_SNAPSHOT`, que ninguna espera arregla. La de una conexión de lectura es
+     * una foto —exportar, copiar—: no reserva nada, ni espera a quien escribe.
      */
-    fun <T> transaction(block: () -> T): T {
+    fun <T> transaction(block: () -> T): T = transaction(immediate = !readOnly, block)
+
+    /**
+     * @param immediate `false` sólo para quien casi nunca acaba escribiendo y no debe esperar
+     *   por ello: ver `TaskDb.create`.
+     */
+    fun <T> transaction(immediate: Boolean, block: () -> T): T {
         lock.lock()
         try {
             if (lock.holdCount > 1) return block()
-            execute("BEGIN")
+            execute(if (immediate) "BEGIN IMMEDIATE" else "BEGIN")
             val result = try {
                 block()
             } catch (e: Throwable) {
@@ -231,6 +252,23 @@ internal class Sql(file: Path, readOnly: Boolean = false, private val signal: Co
          * SQLite sabe aprovechar.
          */
         const val MAX_VARIABLES = 500
+
+        /**
+         * Cuánto se espera a que **otro programa** suelte la base antes de darse por vencido
+         * con `SQLITE_BUSY`.
+         *
+         * Es la espera que el driver trae de fábrica, y está escrita porque ahora decide algo:
+         * un gesto suelto —marcar, mover, guardar el diálogo— se aplica **en el EDT**, ver
+         * `TaskService.apply`, así que esto es también lo más que se congela el IDE. Por
+         * debajo de los cinco segundos con los que la plataforma lo da por colgado, y muy por
+         * encima de lo que dura un comando del otro lado, que son milisegundos. Lo que lo
+         * agota es una importación larga, y entonces se avisa y no se pierde la base.
+         */
+        const val BUSY_TIMEOUT_MS = 3_000
+
+        /** ¿Es este fallo que **otro programa** tenía la base reservada, y no uno nuestro? */
+        fun isBusy(error: Throwable): Boolean = generateSequence(error) { it.cause }.take(8)
+            .any { (it as? SQLiteException)?.resultCode?.name.orEmpty().startsWith("SQLITE_BUSY") }
     }
 }
 
