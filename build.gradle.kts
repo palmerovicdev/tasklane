@@ -145,6 +145,11 @@ intellijPlatform {
                   meanwhile.</li>
               <li>Fixed: Undo and Redo no longer get stuck when a parent task was deleted or
                   completed in between.</li>
+              <li>Fixed: undoing an added tag works when it sorts before the others.</li>
+              <li>Fixed: tab counters stay right when a state or a priority with parked tasks
+                  disappears from the settings.</li>
+              <li>Fixed: pasting an old, unused screenshot again keeps it safe from the image
+                  cleanup while you write.</li>
               <li>Fixed: <b>Export and Remove</b> says what to do with the exported copy when it
                   could not finish removing the tasks.</li>
               <li>Fixed: a damaged database is reported as soon as it is noticed while

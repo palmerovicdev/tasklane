@@ -7,6 +7,8 @@
 - Otro programa puede tener la misma base abierta y escribir en ella; lo que cambia por fuera aparece solo.
 - El diálogo de una tarea se cierra sólo cuando está guardada, y guarda sólo lo que se tocó.
 - Deshacer y rehacer no se atascan por lo que cambió entretanto.
+- Cuatro fallos anteriores que aparecieron al probarlo con la versión de terminal: deshacer una etiqueta, los
+  contadores al aparcar, la fecha al borrar una prioridad y la gracia de una captura pegada otra vez.
 - Lleva las capturas de la ficha que sólo estaban en `origin/main`.
 - Textos al día en `gradle.properties`, `changeNotes`, `CHANGELOG.md` y el manual. La `<description>` no cambia.
 
@@ -17,7 +19,7 @@ El esquema sigue en la versión 2: la 4.0.1 abre lo que escribe la 4.1.0.
 ## Comprobaciones observadas
 
 - `clean test verifyPluginProjectConfiguration buildPlugin --offline --no-build-cache` contra el IntelliJ IDEA
-  2026.3.2 instalado, sin descargar ningún IDE: build correcto; 1.258 pruebas, 0 fallos, 21 omitidas.
+  2026.3.2 instalado, sin descargar ningún IDE: build correcto; 1.263 pruebas, 0 fallos, 21 omitidas.
 - El descriptor del ZIP indica `4.1.0`, `since-build 261.27258.48` y las notas de esta versión. Los ficheros son los
   mismos que en la 4.0.1.
 - Comparadas las referencias de las clases con las del ZIP de la 4.0.1: la única llamada nueva a la plataforma es
@@ -36,4 +38,4 @@ El esquema sigue en la versión 2: la 4.0.1 abre lo que escribe la 4.1.0.
 ## Artefacto
 
 - `build/distributions/tasklane-4.1.0.zip`
-- SHA-256: `7cd17b179bb3af096bac52a7553b977c5a9028eee02647131a60d4e9159b1dd0`
+- SHA-256: `738056d29d80f64f9c543c058144cf4593f27479a15e54c45dacb29d30db1fba`
