@@ -36,6 +36,15 @@ Todas las versiones publicables del plugin. El formato sigue
   aplica.
 - Si *Export and Remove* se queda a medias, el aviso dice dónde está la copia entera y que hay que
   guardarla antes de reintentar.
+- **Deshacer una creación ya no borra lo que otro escribió después** en esa tarea, ni la quita si un
+  agente u otro programa colgó de ella una secundaria: se queda, y la barra de estado lo dice.
+- **Deshacer una etiqueta añadida** funciona aunque vaya antes que las otras por orden alfabético.
+- Los contadores de las pestañas no se descuadran al desaparecer de `tasklane.xml` un estado o una
+  prioridad que tenía tareas aparcadas de otra vez.
+- Al borrar una prioridad en los ajustes, las tareas terminadas sin fecha de completado se ordenan por
+  su último cambio.
+- Pegar otra vez una captura vieja que ya no usaba ninguna tarea le da de nuevo sus 24 horas antes de
+  que la limpieza se la pueda llevar.
 - Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
   reparación.
 

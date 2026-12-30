@@ -108,20 +108,20 @@ internal class TaskStore(private val db: TaskDb) {
     }
 
     /**
-     * [ids], con lo que decide si caben donde están: sus principales y sus secundarias abiertas.
+     * [ids], con lo que decide si caben donde están: sus principales y sus secundarias.
      * Es lo que necesita ver un deshacer, que devuelve tareas a un sitio que otro programa pudo
      * cambiar entretanto. Ver `TaskReducer.settle`.
      */
     fun around(ids: Collection<TaskId>): List<Task> {
         val mine = tasks(ids)
-        val open = ids.distinct().chunked(Sql.MAX_VARIABLES).flatMap { chunk ->
+        val children = ids.distinct().chunked(Sql.MAX_VARIABLES).flatMap { chunk ->
             sql.rows(
-                "SELECT id FROM task WHERE state_terminal = 0 AND parent_id IN (${Sql.placeholders(chunk.size)})",
+                "SELECT id FROM task WHERE parent_id IN (${Sql.placeholders(chunk.size)})",
                 *chunk.map { it.value as Any }.toTypedArray(),
             ) { TaskId(it.getString(0).orEmpty()) }
         }
         val known = mine.mapTo(HashSet()) { it.id }
-        return mine + tasks((mine.mapNotNull { it.parentId } + open).distinct().filter { it !in known })
+        return mine + tasks((mine.mapNotNull { it.parentId } + children).distinct().filter { it !in known })
     }
 
     /** Direct children, bounded for undo capture. Read from the active write transaction. */
@@ -971,7 +971,8 @@ internal class TaskStore(private val db: TaskDb) {
 
         // Las que ya llevaban algo en `extra` van una a una: son las del índice parcial
         // y hay que respetar el `putIfAbsent` —el id que vale la pena recordar es el
-        // primero, no el fallback por el que pasó después—.
+        // primero, no el fallback por el que pasó después—. Con una cuenta que se tira: `counter`
+        // ya las incluye, y abajo se mueve entero.
         val awkward = sql.rows(
             "SELECT ${TaskRows.COLUMNS} FROM task WHERE repo = ? AND state = ? AND extra <> ''",
             repo.value,
@@ -980,7 +981,7 @@ internal class TaskStore(private val db: TaskDb) {
         for (task in hydrate(awkward)) {
             val extra = LinkedHashMap(task.extra)
             extra.putIfAbsent(TaskReducer.ORIG_STATE, gone.value)
-            upsert(task.copy(stateId = target.id, extra = extra), config, deltas)
+            upsert(task.copy(stateId = target.id, extra = extra), config, Deltas())
         }
 
         val terminal = if (target.terminal) 1 else 0
@@ -1030,7 +1031,8 @@ internal class TaskStore(private val db: TaskDb) {
         for (task in hydrate(awkward)) {
             val extra = LinkedHashMap(task.extra)
             extra.putIfAbsent(TaskReducer.ORIG_PRIORITY, gone.value)
-            upsert(task.copy(priorityId = target.id, extra = extra), config, deltas)
+            // Como en [park]: `n` ya las cuenta.
+            upsert(task.copy(priorityId = target.id, extra = extra), config, Deltas())
         }
 
         sql.update(
@@ -1424,17 +1426,19 @@ internal class TaskStore(private val db: TaskDb) {
     /**
      * Apunta un blob recién escrito, o vuelve a dar por presente uno que ya estaba.
      *
-     * **`created_at` no se toca al reescribir**, y es lo único delicado de esta
-     * sentencia: es la fecha que abre el periodo de gracia del recolector, y ponerla al
-     * día en cada paso del reconciliador convertiría la gracia de 24 horas en «24 horas
-     * desde el último escaneo», o sea en nunca. Lo que sí se pone al día es `seen_at`
-     * —acabamos de verlo— y `missing`, porque un blob que vuelve deja de faltar.
+     * **`created_at` sólo avanza hasta la de [blob]**, y es lo único delicado de esta
+     * sentencia: es la fecha que abre el periodo de gracia del recolector. Quien pega otra vez
+     * una captura vieja trae la de ahora, y sin ponerla al día se la podían llevar con el
+     * diálogo abierto. El reconciliador no pasa por aquí —ver [seeBlobs]—, así que la gracia
+     * no se convierte en «24 horas desde el último escaneo». `seen_at` es la de ahora
+     * —acabamos de verlo— y `missing` se quita, porque un blob que vuelve deja de faltar.
      */
     fun recordBlob(repo: RepoKey, blob: BlobRecord, at: Long) = sql.update(
         "INSERT INTO blob (repo, id, bytes, width, height, created_at, seen_at, missing) " +
             "VALUES (?, ?, ?, ?, ?, ?, ?, 0) " +
             "ON CONFLICT(repo, id) DO UPDATE SET bytes = excluded.bytes, width = excluded.width, " +
-            "height = excluded.height, seen_at = excluded.seen_at, missing = 0",
+            "height = excluded.height, created_at = max(created_at, excluded.created_at), " +
+            "seen_at = excluded.seen_at, missing = 0",
         repo.value,
         blob.id.value,
         blob.bytes,
@@ -1731,12 +1735,16 @@ internal class TaskStore(private val db: TaskDb) {
                 "undated = CASE WHEN ($completed) = ${TaskSchema.NO_DATE} THEN 1 ELSE 0 END"
     }
 
-    /** `sort_date` después de tocar `updated_at`: sólo cambia en los estados anclados ahí. */
+    /**
+     * `sort_date` después de tocar `updated_at`: cambia en los estados anclados ahí, y en los
+     * anclados a la fecha de completado para las que no la tienen. Ver [anchorSet].
+     */
     private fun updatedAnchorExpr(config: TasklaneConfig, now: Long): String {
-        val anchored = config.states.filter { it.anchor == DateAnchor.UPDATED }
-        if (anchored.isEmpty()) return "sort_date"
-        val list = anchored.joinToString(", ") { "'" + it.id.value.replace("'", "''") + "'" }
-        return "CASE WHEN state IN ($list) THEN $now ELSE sort_date END"
+        fun anchoredTo(anchor: DateAnchor) = config.states.filter { it.anchor == anchor }
+            .joinToString(", ") { "'" + it.id.value.replace("'", "''") + "'" }
+        return "CASE WHEN state IN (${anchoredTo(DateAnchor.UPDATED)}) THEN $now " +
+            "WHEN state IN (${anchoredTo(DateAnchor.COMPLETED)}) AND completed_at = ${TaskSchema.NO_DATE} THEN $now " +
+            "ELSE sort_date END"
     }
 
     // ---------------------------------------------------------------- contabilidad
