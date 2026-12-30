@@ -485,14 +485,14 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
         val current = HashMap<TaskId, Task>(subject.tasks.size * 2)
         subject.tasks.associateByTo(current) { it.id }
         val back = ArrayList<Task>()
-        val gone = ArrayList<TaskId>()
+        val gone = untouched(change, current)
 
         for (row in change.rows) {
             val now = current[row.id]
             val before = row.before
             val after = row.after
             when {
-                before == null -> if (now != null) gone += row.id
+                before == null -> Unit
                 after == null -> if (now == null) back += restored(before, config)
                 now != null -> {
                     val reverted = unchange(now, after, before)
@@ -510,6 +510,33 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 .forEach { add(Mutation.Place(it.repo, it.id, it.above, it.below)) }
         }
         return Plan(mutations, config)
+    }
+
+    /**
+     * Las tareas que [change] creó y siguen siendo **sólo suyas**: las únicas que deshacer quita.
+     *
+     * La que otro cambió, o de la que colgó otra, se queda entera: es la misma regla de
+     * [unchange], y quitarla se llevaría lo que escribió. Las anclas, el orden y las fechas no
+     * cuentan, porque se mueven solas. Tampoco se quita la principal de una secundaria que se
+     * queda —de ahí las vueltas, una por nivel—, salvo que la colgara el mismo gesto: ésa se
+     * suelta con él, que es lo que pasa al rehacer un borrado que conserva las secundarias.
+     */
+    private fun untouched(change: Change, current: Map<TaskId, Task>): List<TaskId> {
+        fun same(now: Task, made: Task) = now.body == made.body && now.tags.toSet() == made.tags.toSet() &&
+            now.stateId == made.stateId && now.priorityId == made.priorityId && now.dueDate == made.dueDate &&
+            now.bookmarked == made.bookmarked && now.parentId == made.parentId
+        val mine = LinkedHashSet<TaskId>()
+        for (row in change.rows) {
+            val made = row.after ?: continue
+            if (row.before == null && current[row.id]?.let { same(it, made) } == true) mine += row.id
+        }
+        val hung = change.rows.filter { it.before != null && it.after != null && it.before.parentId != it.after.parentId }
+            .associate { it.id to it.after!!.parentId }
+        do {
+            val kept = current.values.filter { it.id !in mine && (it.id !in hung || hung[it.id] != it.parentId) }
+                .mapNotNullTo(HashSet()) { it.parentId }
+        } while (mine.removeAll(kept))
+        return mine.toList()
     }
 
     /**

@@ -36,6 +36,8 @@ Todas las versiones publicables del plugin. El formato sigue
   aplica.
 - Si *Export and Remove* se queda a medias, el aviso dice dónde está la copia entera y que hay que
   guardarla antes de reintentar.
+- **Deshacer una creación ya no borra lo que otro escribió después** en esa tarea, ni la quita si un
+  agente u otro programa colgó de ella una secundaria: se queda, y la barra de estado lo dice.
 - **Deshacer una etiqueta añadida** funciona aunque vaya antes que las otras por orden alfabético.
 - Los contadores de las pestañas no se descuadran al desaparecer de `tasklane.xml` un estado o una
   prioridad que tenía tareas aparcadas de otra vez.

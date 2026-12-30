@@ -145,6 +145,8 @@ intellijPlatform {
                   meanwhile.</li>
               <li>Fixed: Undo and Redo no longer get stuck when a parent task was deleted or
                   completed in between.</li>
+              <li>Fixed: undoing the creation of a task keeps it when an agent or another program has
+                  written in it since.</li>
               <li>Fixed: undoing an added tag works when it sorts before the others.</li>
               <li>Fixed: tab counters stay right when a state or a priority with parked tasks
                   disappears from the settings.</li>

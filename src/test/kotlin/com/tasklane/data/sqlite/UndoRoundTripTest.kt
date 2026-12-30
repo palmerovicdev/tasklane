@@ -14,6 +14,7 @@ import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Clock
 import java.time.Instant
@@ -352,5 +353,44 @@ class UndoRoundTripTest {
 
         ide.recorded(TaskCommand.Revert(undone))
         assertEquals(listOf("api", "ui"), ide.task(TaskId("t"))!!.tags)
+    }
+
+    /** Deshacer lo propio no se lleva lo que escribió otro: ni el texto ni lo que colgó de ella. */
+    @Test
+    fun `deshacer una creacion no borra lo que otro escribio despues`() = withOther { ide, other ->
+        val edited = ide.recorded(TaskCommand.Create(REPO, "Idea", id = TaskId("editada")))
+        val filled = ide.recorded(TaskCommand.Create(REPO, "Plan", id = TaskId("con-hija")))
+        other.recorded(TaskCommand.UpdateBody(REPO, TaskId("editada"), "Idea, con lo que se averiguó"))
+        other.recorded(TaskCommand.Create(REPO, "Un paso", stateId = TasklaneConfig.DONE, id = TaskId("paso"), parentId = TaskId("con-hija")))
+
+        assertTrue(ide.recorded(TaskCommand.Revert(edited)).isEmpty)
+        assertTrue(ide.recorded(TaskCommand.Revert(filled)).isEmpty)
+
+        assertEquals("Idea, con lo que se averiguó", ide.task(TaskId("editada"))!!.body)
+        assertEquals(TaskId("con-hija"), ide.task(TaskId("paso"))!!.parentId)
+    }
+
+    @Test
+    fun `deshacer varias creadas a la vez quita las que nadie toco y rehacer las devuelve`() = withOther { ide, other ->
+        val many = ide.recorded(
+            TaskCommand.CreateMany(
+                REPO,
+                listOf(
+                    TaskCommand.Create(REPO, "una", tags = listOf("ui", "api"), id = TaskId("una")),
+                    TaskCommand.Create(REPO, "suya", id = TaskId("suya"), parentId = TaskId("una")),
+                    TaskCommand.Create(REPO, "dos", id = TaskId("dos")),
+                ),
+            ),
+        )
+        other.recorded(TaskCommand.UpdateBody(REPO, TaskId("dos"), "dos, cambiada"))
+
+        val undone = ide.recorded(TaskCommand.Revert(many))
+        assertNull(ide.task(TaskId("una")))
+        assertNull(ide.task(TaskId("suya")))
+        assertEquals("dos, cambiada", ide.task(TaskId("dos"))!!.body)
+
+        ide.recorded(TaskCommand.Revert(undone))
+        assertEquals(TaskId("una"), ide.task(TaskId("suya"))!!.parentId)
+        assertEquals("dos, cambiada", ide.task(TaskId("dos"))!!.body)
     }
 }
