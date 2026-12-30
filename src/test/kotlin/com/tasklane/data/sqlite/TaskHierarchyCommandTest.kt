@@ -37,7 +37,7 @@ class TaskHierarchyCommandTest {
         val before = task("child").copy(parentId = parent.id)
         val after = before.copy(parentId = null)
         val command = TaskCommand.Revert(Change(rows = listOf(RowChange(before, after))))
-        val reverted = upsert(TaskReducer.Subject(CONFIG, listOf(after)), command)
+        val reverted = upsert(TaskReducer.Subject(CONFIG, listOf(after, parent)), command)
         assertEquals(parent.id, reverted.parentId)
     }
 }

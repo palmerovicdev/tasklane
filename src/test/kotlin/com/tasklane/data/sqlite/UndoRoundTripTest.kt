@@ -18,6 +18,7 @@ import org.junit.Test
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Optional
 
 /**
  * Deshacer y rehacer contra una base de verdad (2.16.0): lo mismo que hace
@@ -164,4 +165,78 @@ class UndoRoundTripTest {
     }
 
     private fun TaskStore.countOpen(): Int = tasks(listOf("t1", "t2", "t3").map(::TaskId)).count { it.completedAt == null }
+
+    // ------------------------------------------- lo que otro programa hizo entretanto
+
+    /** Dos programas con la misma base: ver `SharedWritersTest`. */
+    private fun withOther(block: (ide: TaskStore, other: TaskStore) -> Unit) = withStore { store, db ->
+        TaskDb.open(db.file.parent)!!.use { block(store, TaskStore(it)) }
+    }
+
+    @Test
+    fun `deshacer un cambio de una tarea que el otro borro no hace nada`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("a", order = 3), task("b", order = 2), task("c", order = 1)))))
+        val edited = ide.recorded(TaskCommand.UpdateBody(REPO, TaskId("a"), "Otra cosa"))
+        val moved = ide.recorded(TaskCommand.Move(REPO, TaskId("c"), null, TaskId("b")), manual)
+        val created = ide.recorded(TaskCommand.Create(REPO, "Nueva", id = TaskId("d")))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf("a", "b", "c", "d").map(::TaskId))))
+
+        for (change in listOf(edited, moved, created)) ide.recorded(TaskCommand.Revert(change), manual)
+
+        assertEquals(0, ide.countOf(REPO))
+    }
+
+    @Test
+    fun `deshacer devuelve lo propio y respeta lo que cambio el otro`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("a", tags = listOf("api"))))))
+        val change = ide.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), body = "Mío", priorityId = TasklaneConfig.HIGH))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), body = "Suyo", tags = listOf("ui")))
+
+        ide.recorded(TaskCommand.Revert(change))
+
+        val now = ide.task(TaskId("a"))!!
+        assertEquals("Suyo", now.body)
+        assertEquals(listOf("ui"), now.tags)
+        assertEquals(TasklaneConfig.NORMAL, now.priorityId)
+    }
+
+    /**
+     * La principal que ya no está no puede impedir que vuelva su secundaria: el almacén
+     * rechazaría el deshacer entero, una y otra vez, y lo borrado no volvería nunca. Vuelve
+     * suelta, que es como habría quedado si se hubiera borrado la principal con ella delante.
+     */
+    @Test
+    fun `una secundaria borrada vuelve suelta si el otro borro su principal`() = withOther { ide, other ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val deleted = ide.recorded(TaskCommand.Delete(REPO, listOf(child.id)))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf(TaskId("madre")))))
+
+        ide.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(child.copy(parentId = null), ide.task(child.id))
+    }
+
+    @Test
+    fun `una secundaria sacada se queda suelta si el otro borro su principal`() = withOther { ide, other ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val detached = ide.recorded(TaskCommand.UpdateTask(REPO, child.id, parentId = Optional.empty()))
+        other.apply(CONFIG, listOf(Mutation.Delete(listOf(TaskId("madre")))))
+
+        ide.recorded(TaskCommand.Revert(detached))
+
+        assertNull(ide.task(child.id)!!.parentId)
+    }
+
+    @Test
+    fun `borrar la principal con su secundaria y deshacerlo las devuelve juntas`() = withStore { store, _ ->
+        val child = task("hija").copy(parentId = TaskId("madre"))
+        store.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), child))))
+        val deleted = store.recorded(TaskCommand.Delete(REPO, listOf(TaskId("madre"), child.id)))
+
+        store.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(child, store.task(child.id))
+    }
 }

@@ -398,7 +398,12 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
         is TaskCommand.ToggleCheck -> listOf(command.id)
         is TaskCommand.Move -> listOf(command.id)
         is TaskCommand.Batch -> command.commands.flatMapTo(LinkedHashSet()) { targetsOf(it) }.toList()
-        is TaskCommand.Revert -> command.change.rows.map { it.id } + command.change.moves.map { it.id }
+        // Y las principales de lo que vuelve: puede que ya no estén. Ver [revert].
+        is TaskCommand.Revert -> LinkedHashSet<TaskId>().apply {
+            command.change.rows.mapTo(this) { it.id }
+            command.change.moves.mapTo(this) { it.id }
+            command.change.rows.mapNotNullTo(this) { it.before?.parentId }
+        }.toList()
         is TaskCommand.RelinkAnchors -> command.ids
         else -> emptyList()
     }
@@ -471,6 +476,10 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
      *
      * [Subject.tasks] son las tareas **como están ahora**: lo que el cambio nombra y ya no
      * existe no está, y es lo que decide si una fila borrada vuelve y si una creada se va.
+     *
+     * Una secundaria cuya principal ya no existe —la borró otro programa— **vuelve suelta**,
+     * como la deja borrar una principal. Colgarla de lo que no está lo rechaza el almacén, y
+     * con ello el deshacer entero, para siempre.
      */
     private fun revert(subject: Subject, change: Change): Plan {
         val config = subject.config
@@ -493,8 +502,13 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             }
         }
 
+        val present = current.keys + back.map { it.id } - gone.toSet()
+        val settled = back
+            .map { if (it.parentId == null || it.parentId in present) it else it.copy(parentId = null) }
+            .filter { it != current[it.id] }
+
         val mutations = buildList {
-            if (back.isNotEmpty()) add(Mutation.Upsert(back))
+            if (settled.isNotEmpty()) add(Mutation.Upsert(settled))
             if (gone.isNotEmpty()) add(Mutation.Delete(gone))
             change.moves
                 .filter { it.id in current && (it.above != null || it.below != null) }
