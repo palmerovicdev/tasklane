@@ -13,6 +13,8 @@ import com.intellij.openapi.keymap.KeymapUtil
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
+import com.intellij.openapi.ui.Messages
+import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.ValidationInfo
 import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBLabel
@@ -20,6 +22,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import com.tasklane.TasklaneBundle
 import com.tasklane.domain.command.RepoScoped
+import com.tasklane.domain.command.TaskFields
 import com.tasklane.domain.model.CodeAnchor
 import com.tasklane.domain.model.DueDates
 import com.tasklane.domain.model.DuePreset
@@ -34,6 +37,7 @@ import com.tasklane.domain.text.InlineTag
 import com.tasklane.domain.text.TagParser
 import com.tasklane.domain.text.TriggerParser
 import com.tasklane.domain.text.TriggerParser.Target
+import com.tasklane.service.TaskService
 import com.tasklane.ui.common.HierarchyPrompt
 import com.tasklane.ui.common.PriorityDot
 import com.tasklane.ui.common.StateIcons
@@ -204,6 +208,9 @@ internal class TaskEditDialog(
         if (!isNote) installStateKeys()
     }
 
+    /** Lo que enseñaba al abrirse. Contra esto se mira qué tocó el usuario: ver [TaskFields]. */
+    val opened: TaskFields = fields
+
     /**
      * `Escape` cierra el diálogo **también con el cursor dentro del cuerpo**, que es
      * donde arranca el foco y donde no lo hacía.
@@ -355,12 +362,38 @@ internal class TaskEditDialog(
      * closing it, and with it would go everything that was typed.
      */
     override fun doOKAction() {
+        if (isGone() && !confirmCreateAgain()) return
         companions = hierarchyCompanions() ?: return
         super.doOKAction()
     }
 
+    /**
+     * La tarea que se editaba se borró con el diálogo abierto —otro programa con la misma
+     * base— y el usuario prefirió guardar lo escrito como una nueva.
+     */
+    var createAgain: Boolean = false
+        private set
+
+    private fun isGone(): Boolean = editingTaskId != null && TaskService.getInstance(project).task(editingTaskId) == null
+
+    /**
+     * Por lo mismo que las preguntas de la jerarquía, con el diálogo todavía abierto: guardar en
+     * una tarea que no está no hace nada, y lo escrito se iría sin que nadie lo dijera. Decir
+     * que no deja el diálogo como estaba, con el texto dentro.
+     */
+    private fun confirmCreateAgain(): Boolean {
+        createAgain = MessageDialogBuilder.yesNo(
+            TasklaneBundle.message("dialog.task.gone.title"),
+            TasklaneBundle.message("dialog.task.gone.question"),
+        ).yesText(TasklaneBundle.message("dialog.task.gone.confirm")).noText(Messages.getCancelButton()).ask(project)
+        return createAgain
+    }
+
     private fun hierarchyCompanions(): List<RepoScoped>? = when {
         isNote -> emptyList()
+        // Sin tocar el estado ni la principal no hay nada que arrastrar: no se guardan, y pueden
+        // no ser ya los que el diálogo enseña.
+        editingTaskId != null && !createAgain && stateId == opened.stateId && parentId == opened.parentId -> emptyList()
         !config.stateOrDefault(stateId).terminal -> HierarchyPrompt.opening(project, setOfNotNull(parentId))
         else -> HierarchyPrompt.closing(project, setOfNotNull(editingTaskId), stateId)
     }
@@ -384,6 +417,9 @@ internal class TaskEditDialog(
 
     val anchors: List<CodeAnchor> get() = anchorsField.anchors
     val parentId: TaskId? get() = if (isNote) null else parentField.parentId
+
+    /** Todo lo de arriba, como está ahora. */
+    val fields: TaskFields get() = TaskFields(body, stateId, priorityId, tags, dueDate, anchors, parentId)
 
     // ------------------------------------------------------------- vencimiento
 

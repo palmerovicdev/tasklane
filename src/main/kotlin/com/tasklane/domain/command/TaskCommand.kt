@@ -77,7 +77,8 @@ sealed interface TaskCommand {
      * el distintivo de prioridad y el marcador cambian **una** cosa, y para eso son.
      * Lo que no tenía sentido era componer una edición con ellos.
      *
-     * Cada campo es opcional con el sentido de «no lo toques»: [dueDate] es
+     * Cada campo es opcional con el sentido de «no lo toques», y el diálogo sólo pasa los que
+     * el usuario tocó —ver [TaskFields]—: [dueDate] es
      * `Optional`-como-envoltorio y no un `Instant?` porque aquí `null` significaría
      * las dos cosas a la vez —«no lo toques» y «quítale la fecha»— y quitar una fecha
      * de vencimiento tiene que poder pedirse.

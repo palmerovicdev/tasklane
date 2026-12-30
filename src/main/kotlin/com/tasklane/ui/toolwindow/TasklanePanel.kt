@@ -1771,20 +1771,15 @@ internal class TasklanePanel(
         // UN comando y no seis. Hasta la Fase 1 esto mandaba uno por campo, y cada uno
         // producía un snapshot: seis copias de la lista del repositorio y hasta seis
         // repintados del árbol por un solo clic en *Guardar*. Ver
-        // [TaskCommand.UpdateTask].
-        service.applyAll(
-            dialog.companions + TaskCommand.UpdateTask(
-                repo = task.repo,
-                id = task.id,
-                body = dialog.body,
-                stateId = dialog.stateId,
-                priorityId = dialog.priorityId,
-                tags = dialog.tags,
-                dueDate = Optional.ofNullable(dialog.dueDate),
-                anchors = dialog.anchors,
-                parentId = Optional.ofNullable(dialog.parentId),
-            ),
-        )
+        // [TaskCommand.UpdateTask]. Y sólo con lo que se tocó: ver [TaskFields].
+        val fields = dialog.fields
+        val command = if (dialog.createAgain) {
+            // Su principal pudo irse con ella, y el almacén rechazaría lo que se quiere salvar.
+            fields.copy(parentId = fields.parentId?.takeIf { service.task(it) != null }).create(task.repo)
+        } else {
+            fields.changesSince(dialog.opened, task.repo, task.id)
+        }
+        service.applyAll(dialog.companions + command)
     }
 
     // ------------------------------------------------------------- subtasks
