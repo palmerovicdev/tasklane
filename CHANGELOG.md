@@ -23,13 +23,16 @@ Todas las versiones publicables del plugin. El formato sigue
 - Vaciar o quitar un repositorio se anuncia en la base mientras dura, para que otro programa no le
   añada tareas que se borrarían.
 - Si otro programa tiene ocupada la base más de tres segundos, un aviso dice que el cambio no se
-  aplicó.
+  aplicó. Unos ajustes que no se pudieron aplicar vuelven a como estaban.
+- **El diálogo de una tarea se cierra sólo cuando está guardada.** Si no se puede, sigue abierto con
+  todo lo escrito y lo dice.
 
 ### Corregido
 - **El diálogo de edición guarda sólo lo que se tocó.** Guardaba todos los campos como estaban al
   abrirlo, y devolvía a como estaba lo que un agente hubiera cambiado entretanto.
-- Deshacer el borrado de una secundaria cuya principal ya no existe la devuelve suelta, en vez de
-  rechazarse.
+- Deshacer y rehacer ya no se atascan si entretanto se borró o se terminó la principal, o se le puso
+  una secundaria abierta: la secundaria vuelve suelta, la principal sigue abierta, y lo demás se
+  aplica.
 - Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
   reparación.
 
