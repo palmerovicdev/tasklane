@@ -9,15 +9,21 @@ import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 class AgentRequestTest {
+
+    @get:Rule
+    val folder = TemporaryFolder()
 
     private fun task(body: String, state: StateId = TasklaneConfig.TODO, id: String = "t-1") = Task(
         id = TaskId(id),
@@ -111,6 +117,99 @@ class AgentRequestTest {
         val line = AgentRequest.command("printf %s {prompt}", prompt, t, Shell.POSIX)!!
 
         assertEquals("Quitar {title} y \$(echo PWNED): Quitar {title} y \$(echo PWNED)", run("/bin/sh", line))
+    }
+
+    /** Las comillas de la orden se abrirían y cerrarían con las que se ponen aquí, y lo de en medio se ejecuta. */
+    @Test
+    fun `un marcador entre comillas no llega a la shell`() {
+        assumeTrue(File("/bin/sh").exists())
+        val made = File(folder.root, "made")
+        val t = task("Fix \$(touch $made) `touch $made` '; touch $made; ' \\'; touch $made; #")
+        val prompt = AgentRequest.prompt("{title}", t)
+        val bad = listOf(
+            "printf %s \"{prompt}\"",
+            "printf %s \"do: {title}\"",
+            "printf %s '{prompt}'",
+            "printf %s --ask=\"{prompt}\" -v",
+            "sh -c \"printf %s {prompt}\"",
+            "sh -c 'printf %s {prompt}'",
+            "printf %s `printf %s {prompt}`",
+            "printf %s \\{prompt}",
+            "printf %s \$'a\\'{prompt}",
+            "printf %s \${prompt}",
+            "printf %s \$((1 + {prompt}))",
+            "printf %s \$[1 + {prompt}]",
+            "printf %s \"a \\\" b {prompt}\"",
+            // Unas comillas dentro de otras.
+            "printf %s \"\$(printf %s \"{prompt}\")\"",
+            "printf %s \"\${x:-\"{prompt}\"}\"",
+            "printf %s \"\${ echo } \"{prompt}\"; }\"",
+            "printf %s \"\${| echo } \"{prompt}\"; }\"",
+            "printf %s \"`printf %s \"{prompt}\"`\"",
+            "printf %s \"\$(printf ')' \"{prompt}\")\"",
+            "printf %s \"\$(printf \\) \"{prompt}\")\"",
+            "printf %s \"\$(case a in a) printf %s \"{prompt}\";; esac)\"",
+            "printf %s \"\$(date)\$(printf %s \"{prompt}\")\"",
+            "printf %s \$(( ((1)) + {prompt} ))",
+            "((1 + {prompt}))",
+            "printf %s {prompt} \"a",
+            // Sin marcador la petición va al final, que aquí es dentro.
+            "printf %s \"a",
+        )
+        for (template in bad) {
+            assertTrue(template, AgentRequest.isQuoted(template, Shell.POSIX))
+            assertTrue(template, AgentRequest.isQuoted(template, windows = false))
+            assertNull(template, AgentRequest.command(template, prompt, t, Shell.POSIX))
+        }
+        val good = listOf(
+            "printf %s {prompt}",
+            "printf %s",
+            "printf %s \"it's\" 'a \"b' {prompt}",
+            "printf %s --ask={prompt} \"\$HOME\"",
+            "printf %s \"\\\"\" {prompt} {title} {id}",
+            "printf %s \\' {prompt}",
+            "FOO='a b' printf %s 'a\\b' {prompt}",
+            "printf %s \"\$(printf hola)\" {prompt}",
+            "printf %s \"\${HOME}\" \"a `printf b` c\" {prompt}",
+            "printf %s \$((5*60)) {prompt}",
+        )
+        // Aquí la shell parte el texto en palabras, pero no ejecuta nada.
+        val split = AgentRequest.command("printf %s \$(printf %s {prompt})", prompt, t, Shell.POSIX)!!
+        assertTrue(split, "Fix" in run("/bin/sh", split))
+        assertFalse(split, made.exists())
+        for (template in good) {
+            val line = AgentRequest.command(template, prompt, t, Shell.POSIX)!!
+            for (shell in listOf("/bin/sh", "/bin/bash", "/bin/zsh").filter { File(it).exists() }) {
+                assertTrue("$shell: $line", prompt in run(shell, line))
+                assertFalse("$shell: $template", made.exists())
+            }
+        }
+    }
+
+    @Test
+    fun `cada shell tiene sus comillas y su escape`() {
+        fun quoted(template: String, shell: Shell) = AgentRequest.isQuoted(template, shell)
+        for (shell in Shell.entries) {
+            assertFalse(quoted(AgentRequest.DEFAULT_COMMAND, shell))
+            assertFalse(quoted("codex", shell))
+            assertFalse(quoted("", shell))
+            assertTrue(quoted("claude \"{prompt}\"", shell))
+        }
+        assertTrue(quoted("echo 'a\\' {prompt}", Shell.FISH))
+        assertTrue(quoted("claude '{prompt}'", Shell.POWERSHELL))
+        assertTrue(quoted("claude \u201C{prompt}\u201D", Shell.POWERSHELL))
+        assertTrue(quoted("claude `{prompt}", Shell.POWERSHELL))
+        assertTrue(quoted("claude ^{prompt}", Shell.CMD))
+        assertTrue(quoted("claude \"\$(echo \"{prompt}\")\"", Shell.POWERSHELL))
+        assertTrue(quoted("claude --% {prompt}", Shell.POWERSHELL))
+        assertFalse(quoted("claude \"\$(Get-Date)\" {prompt}", Shell.POWERSHELL))
+        // En Windows la barra es la de las rutas, y para cmd la comilla simple es una letra.
+        for (shell in listOf(Shell.POWERSHELL, Shell.CMD)) {
+            assertFalse(quoted("agent --log C:\\logs\\{id} {prompt}", shell))
+        }
+        assertFalse(quoted("agent it's {prompt}", Shell.CMD))
+        assertFalse(AgentRequest.isQuoted("C:\\bin\\claude.exe {prompt}", windows = true))
+        assertTrue(AgentRequest.isQuoted("claude '{prompt}'", windows = true))
     }
 
     // --------------------------------------------------------- comillas

@@ -188,6 +188,9 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
 
     private val view = ViewService.getInstance(project)
 
+    /** Qué impide guardar los agentes. Lo pone `agentGroup` al crear la página. */
+    private var agentProblem: () -> String? = { null }
+
     /**
      * El archivo de lo terminado (2.10.0): la casilla dice si se esconde algo y el número
      * desde cuándo. Sin marcar se ve todo, que es lo de fábrica. Van a mano y no con el
@@ -300,7 +303,7 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
         }
 
         // Encargar una tarea a un agente (P26). De la aplicación, no del proyecto: ver AgentGroup.
-        agentGroup(project)
+        agentProblem = agentGroup(project)
 
         row { cell(problemLabel) }
 
@@ -358,6 +361,7 @@ class TasklaneConfigurable(private val project: Project) : BoundSearchableConfig
             throw ConfigurationException(describe(it), TasklaneBundle.message("settings.title"))
         }
         tagProblem()?.let { throw ConfigurationException(it, TasklaneBundle.message("settings.title")) }
+        agentProblem()?.let { throw ConfigurationException(it, TasklaneBundle.message("settings.title")) }
 
         val service = TaskService.getInstance(project)
         service.hierarchyConfigurationProblem(config, stateReassign)?.let {

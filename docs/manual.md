@@ -764,6 +764,9 @@ Detalles que importan:
 - **Las anclas leen el disco, no la memoria del IDE.** Un agente edita los ficheros desde
   fuera y pregunta enseguida; antes de responder se refresca ese fichero, así que la línea
   que devuelve es la de después de su edición.
+- **Sólo ficheros del proyecto** (4.1.0). Un agente no puede anclar uno de fuera —con una ruta
+  absoluta, con `..` o por un enlace—, y de los que hayas anclado tú fuera sólo ve lo guardado:
+  un ancla devuelve el texto de su línea, y si no podría leer así cualquier fichero.
 - **Las capturas van por ruta** (2.18.0). El servidor MCP del IDE sólo devuelve texto, y en el
   cuerpo una imagen es `![](tasklane:<sha>)`, que fuera del IDE no dice nada; así que
   `tasklane_get_task` da, por cada una, esa referencia y la ruta de su fichero, que Claude
@@ -797,7 +800,7 @@ ajustes. Desde el atajo del Keymap o *Find Action*, con varios, pregunta a cuál
 | Los agentes | *Settings → Tools → Tasklane → AI agent*: una tabla con el **nombre** y la **orden** de cada uno; se añaden con `+`, se quitan con `-` y se ordenan arrastrando por el asa o con las flechas. El nombre sale en el menú y en la pestaña (sin nombre, el programa de la orden: `codex`); una fila sin orden no se guarda. De fábrica, uno: *Claude Code*. Sin ninguno, no se abre nada |
 | La orden | `{prompt}` es la petición **ya entrecomillada** para la shell de la terminal; `{id}` y `{title}`, igual. Sin `{prompt}` la petición va al final, así que `codex` a secas vale; `gemini -i {prompt}` la pone donde la pide Gemini |
 | La petición | También en los ajustes, con `{id}` y `{title}`, y **una para todos los agentes**: habla de las herramientas de Tasklane, no del agente. Va en una línea y sin caracteres de control, porque se escribe en una terminal. Vacía, vuelve la de fábrica |
-| Las comillas | La petición lleva el título de la tarea, y ése lo puede haber escrito cualquiera —un agente por MCP, un XML importado—. Va entre las comillas **sin expansión** de la shell con la que arranca la pestaña —zsh, bash, fish, PowerShell o `cmd`—, así que un `$(…)` en un título es texto y no una orden |
+| Las comillas | La petición lleva el título de la tarea, y ése lo puede haber escrito cualquiera —un agente por MCP, un XML importado—. Va entre las comillas **sin expansión** de la shell con la que arranca la pestaña —zsh, bash, fish, PowerShell o `cmd`—, así que un `$(…)` en un título es texto y no una orden. Por eso los marcadores van **fuera** de cualquier otra comilla: `claude "{prompt}"` no se guarda ni se ejecuta (desde la `4.1.0`). Tampoco una con comillas o variables dentro de `"$(…)"`, como `cd "$(dirname "$X")" && claude {prompt}`: ahí no se puede asegurar qué queda dentro. Ponla en un script y llama al script |
 | El estado | Encargarla no la mueve: se queda donde estaba mientras el agente trabaja. La petición de fábrica le pide que **no toque el estado** y que, al acabar, la cierre con `tasklane_complete_task`, que la lleva de un salto al primer estado cerrado —*Done* con los de fábrica—, sin pasar por *Doing*. Si escribes tu propia petición, pídeselo igual. Hasta la `2.25.0` pasaba a *Doing* al encargarla |
 | Una cada vez | Con varias tareas seleccionadas no se ofrece: serían varios agentes a la vez sobre los mismos ficheros |
 | *Copy Agent Prompt* | La misma petición al portapapeles, para el chat de un agente que no vive en la terminal |

@@ -156,6 +156,10 @@ intellijPlatform {
                   could not finish removing the tasks.</li>
               <li>Fixed: a damaged database is reported as soon as it is noticed while
                   reading.</li>
+              <li>Security: an agent command with quotes around a placeholder, such as
+                  <code>claude "{prompt}"</code>, is refused, because the title of a task could run
+                  commands in the terminal. The default command was never affected.</li>
+              <li>Security: the MCP tools only anchor and read files of the project.</li>
             </ul>
             <p><b>Compatibility:</b> no database schema change.</p>
             <h3>4.0.1</h3>

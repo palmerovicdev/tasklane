@@ -251,8 +251,7 @@ object CodeAnchors {
     fun fromReference(project: Project, reference: AnchorReference): Lookup {
         val fs = LocalFileSystem.getInstance()
         val base = project.basePath?.trimEnd('/')
-        val absolute = reference.path.startsWith("/") || WINDOWS_ROOT.containsMatchIn(reference.path)
-        val file = if (absolute) {
+        val file = if (isAbsolute(reference.path)) {
             fs.refreshAndFindFileByPath(reference.path)
         } else {
             base?.let { fs.refreshAndFindFileByPath("$it/${reference.path}") }
@@ -283,6 +282,9 @@ object CodeAnchors {
         }
     }
 
+    /** Si una ruta escrita se busca tal cual, y no contra la raíz del proyecto. */
+    fun isAbsolute(path: String): Boolean = path.startsWith("/") || WINDOWS_ROOT.containsMatchIn(path)
+
     // ------------------------------------------------------------------ internos
 
     private val WINDOWS_ROOT = Regex("""^[A-Za-z]:/""")
@@ -300,9 +302,10 @@ object CodeAnchors {
         val base = project.basePath?.trimEnd('/')
         // Relativa primero: es lo que se guarda salvo excepción, y buscar la absoluta
         // antes haría que una ruta como `src/Main.kt` pudiera resolverse contra el
-        // directorio de trabajo del proceso, que no tiene nada que ver con el proyecto.
+        // directorio de trabajo del proceso, que no tiene nada que ver con el proyecto. Y si
+        // no está, una relativa no se busca en ningún otro sitio, por lo mismo.
         val relative = base?.let { fs.findFileByPath("$it/$path") }
-        return relative ?: fs.findFileByPath(path)
+        return relative ?: path.takeIf(::isAbsolute)?.let(fs::findFileByPath)
     }
 
     private fun notifyMissing(project: Project, anchor: CodeAnchor) {
