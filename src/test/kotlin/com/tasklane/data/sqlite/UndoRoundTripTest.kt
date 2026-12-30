@@ -36,7 +36,9 @@ class UndoRoundTripTest {
     ).normalized()
 
     private fun TaskStore.recorded(command: TaskCommand, config: TasklaneConfig = CONFIG): Change = write {
-        val subject = TaskReducer.Subject(config, tasks(reducer.targetsOf(command))) { nextOrder(REPO) }
+        val targets = reducer.targetsOf(command)
+        val seen = if (command is TaskCommand.Revert) around(targets) else tasks(targets)
+        val subject = TaskReducer.Subject(config, seen) { nextOrder(REPO) }
         val plan = reducer.plan(subject, command)
         val moves = plan.mutations.filterIsInstance<Mutation.Place>().mapNotNull { place ->
             neighbours(place.id)?.let { (above, below) -> TaskCommand.Move(place.repo, place.id, above, below) }
@@ -238,5 +240,91 @@ class UndoRoundTripTest {
         store.recorded(TaskCommand.Revert(deleted))
 
         assertEquals(child, store.task(child.id))
+    }
+
+    private fun state(id: String, to: StateId) = TaskCommand.ChangeState(REPO, TaskId(id), to)
+
+    private fun TaskStore.family(vararg closed: String) = apply(
+        CONFIG,
+        listOf(
+            Mutation.Upsert(
+                listOf(task("madre"), task("hija").copy(parentId = TaskId("madre"))).map {
+                    if (it.id.value in closed) it.copy(stateId = TasklaneConfig.DONE, completedAt = it.updatedAt) else it
+                },
+            ),
+        ),
+    )
+
+    /** Rechazarlo lo dejaría en la pila, y con él todo lo anterior, sin poder deshacerse nunca. */
+    @Test
+    fun `una secundaria abierta vuelve suelta si el otro termino su principal`() = withOther { ide, other ->
+        ide.family()
+        val deleted = ide.recorded(TaskCommand.Delete(REPO, listOf(TaskId("hija"))))
+        other.recorded(state("madre", TasklaneConfig.DONE))
+
+        ide.recorded(TaskCommand.Revert(deleted))
+
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+        assertEquals(TasklaneConfig.DONE, ide.task(TaskId("madre"))!!.stateId)
+    }
+
+    @Test
+    fun `reabrir una secundaria al deshacer la suelta si el otro termino su principal`() = withOther { ide, other ->
+        ide.family()
+        val done = ide.recorded(state("hija", TasklaneConfig.DONE))
+        other.recorded(state("madre", TasklaneConfig.DONE))
+
+        ide.recorded(TaskCommand.Revert(done))
+
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+    }
+
+    /** Lo que se rehace es todo menos terminar la que ya no se puede terminar. */
+    @Test
+    fun `rehacer terminar una rama deja abierta la principal si el otro le puso una secundaria abierta`() = withOther { ide, other ->
+        ide.family()
+        val done = ide.recorded(TaskCommand.Batch(listOf(state("hija", TasklaneConfig.DONE), state("madre", TasklaneConfig.DONE))))
+        val redo = ide.recorded(TaskCommand.Revert(done))
+        other.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("otra").copy(parentId = TaskId("madre"))))))
+
+        val again = ide.recorded(TaskCommand.Revert(redo))
+
+        assertEquals(TasklaneConfig.DONE, ide.task(TaskId("hija"))!!.stateId)
+        assertEquals(todo, ide.task(TaskId("madre"))!!.stateId)
+        assertNull(ide.task(TaskId("madre"))!!.completedAt)
+        assertEquals(TaskId("madre"), ide.task(TaskId("otra"))!!.parentId)
+
+        // Y se sigue pudiendo deshacer lo que sí se rehízo.
+        ide.recorded(TaskCommand.Revert(again))
+        assertEquals(todo, ide.task(TaskId("hija"))!!.stateId)
+    }
+
+    @Test
+    fun `sin nadie mas, deshacer y rehacer una rama la termina entera`() = withStore { store, _ ->
+        store.family()
+        val done = store.recorded(TaskCommand.Batch(listOf(state("hija", TasklaneConfig.DONE), state("madre", TasklaneConfig.DONE))))
+        val redo = store.recorded(TaskCommand.Revert(done))
+        assertEquals(TaskId("madre"), store.task(TaskId("hija"))!!.parentId)
+        assertEquals(todo, store.task(TaskId("madre"))!!.stateId)
+
+        store.recorded(TaskCommand.Revert(redo))
+
+        assertEquals(listOf(TasklaneConfig.DONE, TasklaneConfig.DONE), listOf("hija", "madre").map { store.task(TaskId(it))!!.stateId })
+        assertEquals(TaskId("madre"), store.task(TaskId("hija"))!!.parentId)
+    }
+
+    /** Deshacer un campo no toca de quién cuelga ahora: eso lo cambió otro. */
+    @Test
+    fun `deshacer una edicion respeta la principal que le puso el otro`() = withOther { ide, other ->
+        ide.apply(CONFIG, listOf(Mutation.Upsert(listOf(task("madre"), task("a")))))
+        val edited = ide.recorded(TaskCommand.UpdateBody(REPO, TaskId("a"), "Otra cosa"))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("a"), parentId = Optional.of(TaskId("madre"))))
+
+        ide.recorded(TaskCommand.Revert(edited))
+
+        assertEquals(task("a").body, ide.task(TaskId("a"))!!.body)
+        assertEquals(TaskId("madre"), ide.task(TaskId("a"))!!.parentId)
     }
 }

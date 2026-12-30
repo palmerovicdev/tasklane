@@ -107,6 +107,23 @@ internal class TaskStore(private val db: TaskDb) {
         return hydrate(out)
     }
 
+    /**
+     * [ids], con lo que decide si caben donde están: sus principales y sus secundarias abiertas.
+     * Es lo que necesita ver un deshacer, que devuelve tareas a un sitio que otro programa pudo
+     * cambiar entretanto. Ver `TaskReducer.settle`.
+     */
+    fun around(ids: Collection<TaskId>): List<Task> {
+        val mine = tasks(ids)
+        val open = ids.distinct().chunked(Sql.MAX_VARIABLES).flatMap { chunk ->
+            sql.rows(
+                "SELECT id FROM task WHERE state_terminal = 0 AND parent_id IN (${Sql.placeholders(chunk.size)})",
+                *chunk.map { it.value as Any }.toTypedArray(),
+            ) { TaskId(it.getString(0).orEmpty()) }
+        }
+        val known = mine.mapTo(HashSet()) { it.id }
+        return mine + tasks((mine.mapNotNull { it.parentId } + open).distinct().filter { it !in known })
+    }
+
     /** Direct children, bounded for undo capture. Read from the active write transaction. */
     fun childrenOf(parents: Collection<TaskId>, limit: Int): List<Task> {
         if (parents.isEmpty() || limit <= 0) return emptyList()

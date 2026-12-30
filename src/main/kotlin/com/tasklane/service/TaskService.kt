@@ -738,7 +738,7 @@ class TaskService(
                         // almacén compararía la configuración consigo misma y no
                         // recolocaría nada.
                         config = before.config,
-                        tasks = store.tasks(reducer.targetsOf(command)),
+                        tasks = reducer.targetsOf(command).let { if (command is TaskCommand.Revert) store.around(it) else store.tasks(it) },
                         // A Batch has no repository of its own, but the task it creates does.
                         nextOrder = {
                             val created = (command as? TaskCommand.Batch)?.commands?.firstOrNull { it is TaskCommand.Create }

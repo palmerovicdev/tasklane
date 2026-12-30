@@ -477,9 +477,8 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
      * [Subject.tasks] son las tareas **como están ahora**: lo que el cambio nombra y ya no
      * existe no está, y es lo que decide si una fila borrada vuelve y si una creada se va.
      *
-     * Una secundaria cuya principal ya no existe —la borró otro programa— **vuelve suelta**,
-     * como la deja borrar una principal. Colgarla de lo que no está lo rechaza el almacén, y
-     * con ello el deshacer entero, para siempre.
+     * Y con lo que las rodea —ver `TaskStore.around`—, para que lo que vuelva quepa donde está:
+     * ver [settle].
      */
     private fun revert(subject: Subject, change: Change): Plan {
         val config = subject.config
@@ -502,11 +501,7 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
             }
         }
 
-        val present = current.keys + back.map { it.id } - gone.toSet()
-        val settled = back
-            .map { if (it.parentId == null || it.parentId in present) it else it.copy(parentId = null) }
-            .filter { it != current[it.id] }
-
+        val settled = settle(back, current, gone, config)
         val mutations = buildList {
             if (settled.isNotEmpty()) add(Mutation.Upsert(settled))
             if (gone.isNotEmpty()) add(Mutation.Delete(gone))
@@ -515,6 +510,47 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 .forEach { add(Mutation.Place(it.repo, it.id, it.above, it.below)) }
         }
         return Plan(mutations, config)
+    }
+
+    /**
+     * [back], cambiado lo justo para que el almacén lo admita **tal como están ahora** las
+     * principales y las secundarias. Otro programa pudo borrar, terminar o añadir una, y un
+     * deshacer rechazado se queda en la pila tapando lo anterior: no se podría deshacer nada más.
+     *
+     * - Una secundaria cuya principal ya no existe, o está terminada y ella no, vuelve **suelta**,
+     *   como la deja borrar una principal.
+     * - Una principal que iba a quedar terminada y tiene una secundaria abierta **sigue abierta**.
+     *   Lo demás del paso se aplica, y a la secundaria, que es de otro, no se la toca.
+     *
+     * Dejar abierta una puede impedir que se termine la suya: de ahí las vueltas, una por nivel.
+     */
+    private fun settle(back: List<Task>, current: Map<TaskId, Task>, gone: List<TaskId>, config: TasklaneConfig): List<Task> {
+        fun closed(task: Task) = config.stateOrDefault(task.stateId).terminal
+        val returning = back.associateByTo(LinkedHashMap()) { it.id }
+        val all = LinkedHashMap(current).apply {
+            putAll(returning)
+            keys -= gone.toSet()
+        }
+        do {
+            var changed = false
+            for (id in all.keys.toList()) {
+                val task = all.getValue(id)
+                val parentId = task.parentId ?: continue
+                val parent = all[parentId]
+                val open = current[parentId]?.takeIf { !closed(it) }
+                val fixed = when {
+                    parent != null && (closed(task) || !closed(parent)) -> continue
+                    parent != null && open != null && parentId in returning ->
+                        parent.copy(stateId = open.stateId, completedAt = open.completedAt, updatedAt = open.updatedAt)
+                    id in returning -> task.copy(parentId = null)
+                    else -> continue
+                }
+                all[fixed.id] = fixed
+                returning[fixed.id] = fixed
+                changed = true
+            }
+        } while (changed)
+        return returning.values.filter { it != current[it.id] }
     }
 
     /**
