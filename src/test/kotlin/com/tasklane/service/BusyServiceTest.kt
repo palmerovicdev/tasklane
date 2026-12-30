@@ -1,5 +1,6 @@
 package com.tasklane.service
 
+import com.tasklane.data.config.toState
 import com.tasklane.data.sqlite.TaskStore
 import com.tasklane.domain.command.Mutation
 import com.tasklane.domain.command.TaskCommand
@@ -105,5 +106,31 @@ class BusyServiceTest {
         config.update(next)
         eventually("ya libre, no se aplicaron") { service.snapshot.value.config == next }
         assertEquals(next, config.config.value)
+    }
+
+    /**
+     * `tasklane.xml` se comparte con el equipo: lo que trae un `git pull` no se puede deshacer
+     * porque la base estuviera ocupada en ese momento. Se quedan, y las filas se recolocan después.
+     */
+    @Test
+    fun `unos ajustes que llegan de fuera con la base ocupada se quedan, y se aplican al quedar libre`() = ServiceFixture.use {
+        create("a", TasklaneConfig.DOING)
+        val before = config.config.value
+        val pulled = before.copy(states = before.states.map { if (it.id == TasklaneConfig.DOING) it.copy(terminal = true) else it }).normalized()
+
+        other().use { db ->
+            db.writer.transaction {
+                config.loadState(pulled.toState())
+                eventually("no se dijo") { notes.isNotEmpty() }
+                assertEquals(pulled, config.config.value)
+            }
+            eventually("las filas se quedaron como estaban") {
+                db.reader.count("SELECT count(*) FROM task WHERE state_terminal = 1") == 1
+            }
+        }
+
+        assertEquals(pulled, config.config.value)
+        eventually("no se enteró la ventana") { service.snapshot.value.config == pulled }
+        assertFalse(notes.toString(), notes.any { "undone" in it })
     }
 }

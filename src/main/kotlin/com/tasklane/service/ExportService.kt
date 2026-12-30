@@ -567,6 +567,7 @@ class ExportService(private val project: Project) {
                 true,
             ) {
                 private var written = 0
+                private var exported = false
                 private var removed = false
 
                 override fun run(indicator: ProgressIndicator) {
@@ -595,6 +596,8 @@ class ExportService(private val project: Project) {
                     if (text != null && text.isNotEmpty() && !putOnClipboard(text.toString())) {
                         throw ClipboardRefused(written)
                     }
+
+                    exported = true
 
                     // 3. Borrar. Ya no se cancela: ver `TaskService.removeRepo`.
                     indicator.fraction = 0.0
@@ -632,7 +635,14 @@ class ExportService(private val project: Project) {
 
                 override fun onThrowable(error: Throwable) {
                     if (!removed) service.cancelRemoval(repo)
-                    if (warnBusy(error, ref)) return
+                    // Con parte ya borrada, volver a exportar copiaría sólo lo que queda encima de
+                    // la única copia entera: antes de reintentar hay que ponerla a salvo.
+                    val halfway = when {
+                        !exported -> null
+                        target != null -> TasklaneBundle.message("export.remove.locked.file", ref.displayName, written, target)
+                        else -> TasklaneBundle.message("export.remove.locked.clipboard", ref.displayName, written)
+                    }
+                    if (warnBusy(error, ref, halfway)) return
                     val message = when (error) {
                         is IncompleteExport ->
                             TasklaneBundle.message("export.remove.incomplete", ref.displayName, error.written, error.expected)
@@ -646,11 +656,11 @@ class ExportService(private val project: Project) {
         )
     }
 
-    /** Si lo que impidió quitar o vaciar [ref] es que otro programa tenía la base, lo dice. */
-    private fun warnBusy(error: Throwable, ref: RepositoryRef): Boolean {
+    /** Si lo que impidió quitar o vaciar [ref] es que otro programa tenía la base, lo dice, o dice [halfway]. */
+    private fun warnBusy(error: Throwable, ref: RepositoryRef, halfway: String? = null): Boolean {
         if (!Sql.isBusy(error)) return false
         thisLogger().warn("Tasklane: otro programa tiene reservada la base, y ${ref.key} no se quitó", error)
-        notify(TasklaneBundle.message("export.remove.locked", ref.displayName), NotificationType.WARNING)
+        notify(halfway ?: TasklaneBundle.message("export.remove.locked", ref.displayName), NotificationType.WARNING)
         return true
     }
 

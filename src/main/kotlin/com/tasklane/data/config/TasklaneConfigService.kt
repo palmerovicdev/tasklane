@@ -31,13 +31,23 @@ class TasklaneConfigService : PersistentStateComponent<TasklaneConfigState> {
     private val _config = MutableStateFlow(TasklaneConfig.DEFAULT)
     val config: StateFlow<TasklaneConfig> = _config.asStateFlow()
 
+    /** Lo último que se cambió **desde aquí**, y no en el fichero: ver [cameFromOutside]. */
+    @Volatile
+    private var edited: TasklaneConfig? = null
+
     fun update(config: TasklaneConfig) {
-        _config.value = config.normalized()
+        val normalized = config.normalized()
+        edited = normalized
+        _config.value = normalized
     }
+
+    /** Si [config] lo trajo `tasklane.xml` —un `git pull`, otro programa— y no la página de ajustes. */
+    fun cameFromOutside(config: TasklaneConfig): Boolean = config != edited
 
     override fun getState(): TasklaneConfigState = _config.value.toState()
 
     override fun loadState(state: TasklaneConfigState) {
+        edited = null
         // Un fichero ilegible o resuelto a medias en un merge no debe dejar el
         // proyecto sin un solo estado: se cae a la plantilla, como un proyecto nuevo.
         _config.value = state.toDomain() ?: seed()

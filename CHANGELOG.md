@@ -23,7 +23,8 @@ Todas las versiones publicables del plugin. El formato sigue
 - Vaciar o quitar un repositorio se anuncia en la base mientras dura, para que otro programa no le
   añada tareas que se borrarían.
 - Si otro programa tiene ocupada la base más de tres segundos, un aviso dice que el cambio no se
-  aplicó. Unos ajustes que no se pudieron aplicar vuelven a como estaban.
+  aplicó. Unos ajustes que no se pudieron aplicar vuelven a como estaban; los que llegan en
+  `tasklane.xml`, por ejemplo con un `git pull`, se quedan y se aplican cuando queda libre.
 - **El diálogo de una tarea se cierra sólo cuando está guardada.** Si no se puede, sigue abierto con
   todo lo escrito y lo dice.
 

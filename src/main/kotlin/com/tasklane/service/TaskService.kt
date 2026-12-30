@@ -301,6 +301,10 @@ class TaskService(
         scope.launch(Dispatchers.IO) { watchOutside() }
     }
 
+    /** Hay ajustes de `tasklane.xml` sin aplicar a las filas porque la base estaba ocupada. */
+    @Volatile
+    private var configPending = false
+
     /**
      * Mira cada poco si otro programa —la versión de terminal— escribió en la base, y entonces
      * repinta. Vive lo que el proyecto abierto. Preguntando y no por un aviso del sistema de
@@ -320,6 +324,10 @@ class TaskService(
             delay(OUTSIDE_PERIOD)
             val changed = try {
                 if (!damaged) marks?.retire(nowMillis())
+                if (configPending && store?.isFree() == true) {
+                    configPending = false
+                    apply(TaskCommand.ConfigChanged(configService.config.value))
+                }
                 (db?.changedOutside() == true).also { failing = false }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -803,7 +811,11 @@ class TaskService(
                 // sería decirle al usuario que se perdió algo que él mismo pidió deshacer.
                 if (e is ControlFlowException || e is CancellationException) throw e
                 failed = true
-                if (command is TaskCommand.ConfigChanged) keepConfig(command.config, before.config)
+                val pulled = command is TaskCommand.ConfigChanged && e !is HierarchyViolation &&
+                    configService.cameFromOutside(command.config)
+                if (command is TaskCommand.ConfigChanged) {
+                    if (pulled) configPending = Sql.isBusy(e) else keepConfig(command.config, before.config)
+                }
                 if (e is HierarchyViolation) {
                     onRejected?.invoke()
                     notify(TasklaneBundle.message("notification.hierarchy.title"), e.message.orEmpty(), NotificationType.WARNING)
@@ -811,7 +823,14 @@ class TaskService(
                     // Otro programa tenía la base: no se escribió nada, y un `⌘Z` que no pudo
                     // ser sigue en su pila para volver a pedirlo.
                     if (Sql.isBusy(e)) onRejected?.invoke()
-                    report(e, busy = if (command is TaskCommand.ConfigChanged) "notification.save.busy.settings" else "notification.save.busy")
+                    report(
+                        e,
+                        busy = when {
+                            pulled -> "notification.save.busy.settings.outside"
+                            command is TaskCommand.ConfigChanged -> "notification.save.busy.settings"
+                            else -> "notification.save.busy"
+                        },
+                    )
                 }
                 null
             }
@@ -831,6 +850,10 @@ class TaskService(
      * lo que dicen los estados y las prioridades, y se recolocan comparando con los de antes: con
      * los nuevos en `tasklane.xml` y las filas sin tocar, la sesión siguiente parte de los nuevos
      * y no ve nada que recolocar. Salvo que ya haya otros después, que se aplicarán en su turno.
+     *
+     * Sólo los que se cambiaron **aquí**. `tasklane.xml` se comparte con el equipo, y devolver lo
+     * que acaba de traer un `git pull` sería deshacerlo en el fichero: ésos se quedan y se
+     * vuelven a intentar. Ver [configPending].
      */
     private fun keepConfig(refused: TasklaneConfig, before: TasklaneConfig) {
         if (configService.config.value == refused) configService.update(before)

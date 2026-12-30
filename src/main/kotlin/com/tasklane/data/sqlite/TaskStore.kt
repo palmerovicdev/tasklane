@@ -1636,6 +1636,9 @@ internal class TaskStore(private val db: TaskDb) {
         } ?: false
     }
 
+    /** Si se podría escribir ahora mismo, sin esperar a nadie. Dentro de un instante puede que ya no. */
+    fun isFree(): Boolean = sql.transactionIfFree { true } ?: false
+
     /** Anuncia que [repo] se va a vaciar o a quitar. Ver [SharedMarks.removing]. */
     fun announceRemoval(repo: RepoKey, at: Long) = saveChore(SharedMarks.removing(repo), at, 0)
 
