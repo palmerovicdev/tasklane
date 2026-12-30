@@ -179,7 +179,8 @@ object AgentRequest {
      * Si lo que hay entre dos comillas dobles, [text], abre una sustitución que no se cierra ahí:
      * en `"$(echo "{prompt}")"` la segunda no cierra la primera, abre otra dentro. Sólo se da por
      * cerrada una sin nada que pueda engañar, como `"$(cat notas.md)"`; seguir a una shell en lo
-     * demás —`case`, comillas, paréntesis sueltos— sería escribir otra.
+     * demás —`case`, comillas, paréntesis sueltos— sería escribir otra. Y `${ orden; }` es una
+     * sustitución en bash 5.3: tras la llave tiene que haber un nombre.
      */
     private fun nests(text: String, unix: Boolean): Boolean {
         val rest = (if (unix) text.replace(ESCAPED, "") else text).replace(CLOSED) { if (CASE in it.value) it.value else "" }
@@ -187,7 +188,7 @@ object AgentRequest {
     }
 
     private val ESCAPED = Regex("""\\.""")
-    private val CLOSED = Regex("""\$\([^'"`\\()$#]*\)|\$\{[^'"`\\(){}$]*\}|`[^'"`\\()$#]*`""")
+    private val CLOSED = Regex("""\$\([^'"`\\()$#]*\)|\$\{[A-Za-z_][^'"`\\(){}$]*\}|`[^'"`\\()$#]*`""")
     private val CASE = Regex("""\bcase\b""")
     private val OPENS = listOf("$(", "\${", "$[")
 

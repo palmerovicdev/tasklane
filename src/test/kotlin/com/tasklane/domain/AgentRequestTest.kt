@@ -143,6 +143,8 @@ class AgentRequestTest {
             // Unas comillas dentro de otras.
             "printf %s \"\$(printf %s \"{prompt}\")\"",
             "printf %s \"\${x:-\"{prompt}\"}\"",
+            "printf %s \"\${ echo } \"{prompt}\"; }\"",
+            "printf %s \"\${| echo } \"{prompt}\"; }\"",
             "printf %s \"`printf %s \"{prompt}\"`\"",
             "printf %s \"\$(printf ')' \"{prompt}\")\"",
             "printf %s \"\$(printf \\) \"{prompt}\")\"",
