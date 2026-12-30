@@ -90,14 +90,14 @@ object AgentRequest {
 
     /**
      * La orden que se escribe en la terminal, o `null` si no hay: una orden en blanco es «no
-     * quiero que abra nada», y entonces sólo queda copiar la petición.
+     * quiero que abra nada», y entonces sólo queda copiar la petición. Tampoco la hay si
+     * [isQuoted]: lo que saldría no es seguro.
      */
     fun command(template: String, prompt: String, task: Task, shell: Shell): String? {
-        val line = oneLine(template)
-        if (line.isEmpty()) return null
-        val withPrompt = if (PROMPT in line) line else "$line $PROMPT"
+        val line = withPrompt(template)
+        if (line.isEmpty() || isQuoted(template, shell)) return null
         return fill(
-            withPrompt,
+            line,
             mapOf(
                 PROMPT to shell.quote(prompt),
                 ID to shell.quote(task.id.value),
@@ -105,6 +105,94 @@ object AgentRequest {
             ),
         )
     }
+
+    /** En una línea, y con la petición al final si no dice dónde va. */
+    private fun withPrompt(template: String): String {
+        val line = oneLine(template)
+        return if (line.isEmpty() || PROMPT in line) line else "$line $PROMPT"
+    }
+
+    /**
+     * Si [template] tiene un marcador dentro de unas comillas, como `claude "{prompt}"` (4.1.0).
+     * Lo que lo sustituye trae las suyas, que ahí cerrarían o quedarían dentro de las de la
+     * orden, y un `$(…)` en el título de una tarea se ejecutaría.
+     *
+     * Igual tras el carácter que escapa en [shell], que se comería la comilla de apertura, y en
+     * las de la familia de sh entre comillas invertidas, tras un `$` —`$'…'` son otras comillas,
+     * donde la barra cuenta— y en las cuentas `$((…))` y `$[…]`, que miran dentro de ellas. Ante la
+     * duda, sí: se rechaza una orden rara, y no se ejecuta un título. Ver [nests].
+     */
+    fun isQuoted(template: String, shell: Shell): Boolean {
+        val line = withPrompt(template)
+        val marks = PLACEHOLDER.findAll(line).map { it.range.first }.toSet()
+        // En sh la barra no dice nada entre comillas simples, y en fish y en `$'…'` sí. Tiene
+        // que valer de las dos maneras.
+        return listOf(false, true).any { escapes -> isQuoted(line, marks, shell, escapes) }
+    }
+
+    /** En alguna de las shells que se usan en este sistema: antes de abrir la pestaña no se sabe cuál. */
+    fun isQuoted(template: String, windows: Boolean): Boolean {
+        val shells = if (windows) listOf(Shell.POWERSHELL, Shell.CMD) else listOf(Shell.POSIX, Shell.FISH)
+        return shells.any { isQuoted(template, it) }
+    }
+
+    private fun isQuoted(line: String, marks: Set<Int>, shell: Shell, escapes: Boolean): Boolean {
+        val unix = shell == Shell.POSIX || shell == Shell.FISH
+        var open: Char? = null
+        var from = 0
+        // Desde aquí no se sabe qué está entre comillas y qué no.
+        var lost = false
+        var at = 0
+        while (at < line.length) {
+            val dollar = unix && at > 0 && line[at - 1] == '$'
+            if (at in marks && (open != null || lost || dollar)) return true
+            val c = shell.plain(line[at])
+            when {
+                c == shell.escape && !(open == '\'' && !(unix && escapes)) && !(shell == Shell.CMD && open != null) -> {
+                    at++
+                    if (at in marks) return true
+                }
+                open == null && c in shell.quotes -> {
+                    open = c
+                    from = at + 1
+                }
+                open == c -> {
+                    if (c == '"' && shell != Shell.CMD) lost = lost || nests(line.substring(from, at), unix)
+                    open = null
+                }
+                open == null && unix && c == '(' && line.getOrNull(at + 1) == '(' ->
+                    when (val sum = SUM.matchAt(line, at)) {
+                        null -> lost = true
+                        else -> at = sum.range.last
+                    }
+                open == null && c == '[' && dollar -> lost = true
+                // Desde ahí PowerShell pasa la línea tal cual, y sus comillas no cuentan.
+                shell == Shell.POWERSHELL && line.startsWith("--%", at) -> lost = true
+            }
+            at++
+        }
+        // Una comilla sin cerrar: otra shell puede haber contado de otra manera.
+        return open != null && marks.isNotEmpty()
+    }
+
+    /**
+     * Si lo que hay entre dos comillas dobles, [text], abre una sustitución que no se cierra ahí:
+     * en `"$(echo "{prompt}")"` la segunda no cierra la primera, abre otra dentro. Sólo se da por
+     * cerrada una sin nada que pueda engañar, como `"$(cat notas.md)"`; seguir a una shell en lo
+     * demás —`case`, comillas, paréntesis sueltos— sería escribir otra.
+     */
+    private fun nests(text: String, unix: Boolean): Boolean {
+        val rest = (if (unix) text.replace(ESCAPED, "") else text).replace(CLOSED) { if (CASE in it.value) it.value else "" }
+        return OPENS.any { it in rest } || (unix && '`' in rest)
+    }
+
+    private val ESCAPED = Regex("""\\.""")
+    private val CLOSED = Regex("""\$\([^'"`\\()$#]*\)|\$\{[^'"`\\(){}$]*\}|`[^'"`\\()$#]*`""")
+    private val CASE = Regex("""\bcase\b""")
+    private val OPENS = listOf("$(", "\${", "$[")
+
+    /** Una cuenta sin nada dentro que pueda engañar, desde su primer paréntesis. */
+    private val SUM = Regex("""\(\([\w\s+*/%-]*\)\)""")
 
     /**
      * Los marcadores de [template], **de una pasada**. Encadenar `replace` volvería a mirar
@@ -155,14 +243,19 @@ object AgentRequest {
  * `` ` ``, ni `!` de historia, ni nada que la shell mire. Lo único que queda es la propia
  * comilla, y cada shell la escapa a su manera.
  */
-enum class Shell {
+enum class Shell(
+    /** El carácter que quita su significado al siguiente. */
+    val escape: Char,
+    /** Lo que abre un trozo donde no puede ir otro entrecomillado. */
+    val quotes: String,
+) {
     /** sh, bash, zsh, ksh, dash…: la comilla sale, se escribe escapada y vuelve a entrar. */
-    POSIX {
+    POSIX('\\', "'\"`") {
         override fun quote(text: String) = "'" + text.replace("'", "'\\''") + "'"
     },
 
     /** fish sí admite escapes dentro de las comillas simples, y sólo esos dos. */
-    FISH {
+    FISH('\\', "'\"`") {
         override fun quote(text: String) = "'" + text.replace("\\", "\\\\").replace("'", "\\'") + "'"
     },
 
@@ -170,7 +263,13 @@ enum class Shell {
      * PowerShell dobla la comilla, y trata como comilla simple **también** las tipográficas
      * —‘ ’ ‚ ‛—: un título con un apóstrofo bonito cerraría la cadena si no se doblaran.
      */
-    POWERSHELL {
+    POWERSHELL('`', "'\"") {
+        override fun plain(char: Char) = when (char) {
+            in "\u2018\u2019\u201A\u201B" -> '\''
+            in "\u201C\u201D\u201E" -> '"'
+            else -> char
+        }
+
         override fun quote(text: String) =
             "'" + text.replace(Regex("['‘’‚‛]")) { it.value + it.value } + "'"
     },
@@ -180,12 +279,15 @@ enum class Shell {
      * no son órdenes, pero `%VAR%` se sigue expandiendo y una `"` no se puede escapar. Así que
      * la comilla doble pasa a simple; lo peor que queda es que se lea una variable de entorno.
      */
-    CMD {
+    CMD('^', "\"") {
         override fun quote(text: String) = "\"" + text.replace('"', '\'') + "\""
     },
     ;
 
     abstract fun quote(text: String): String
+
+    /** La comilla que es [char] para esta shell. */
+    internal open fun plain(char: Char): Char = char
 
     companion object {
         /** Por el ejecutable con el que arrancó la pestaña: `/bin/zsh`, `pwsh.exe`, `fish`… */

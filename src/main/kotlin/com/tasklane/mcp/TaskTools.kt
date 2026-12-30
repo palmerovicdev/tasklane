@@ -1,6 +1,8 @@
 package com.tasklane.mcp
 
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.roots.ProjectRootManager
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.tasklane.code.CodeAnchors
@@ -21,6 +23,7 @@ import com.tasklane.service.AttachmentService
 import com.tasklane.service.SearchService
 import com.tasklane.service.TaskService
 import java.nio.file.Files
+import java.nio.file.Path
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -52,6 +55,17 @@ internal class TaskTools(private val project: Project) {
     private val config = snapshot.config
 
     private val views = TaskViews(config, ::repoName, now, zone, attachments::file)
+
+    private val bounds: ProjectBounds by lazy {
+        val modules = ReadAction.computeBlocking<List<String>, RuntimeException> {
+            ProjectRootManager.getInstance(project).contentRoots.filter { it.isInLocalFileSystem }.map { it.path }
+        }
+        val folders = modules + snapshot.repositories.map { it.rootPath }
+        ProjectBounds(
+            project.basePath?.let(::folder),
+            folders.mapNotNull(::folder),
+        )
+    }
 
     fun repositories(): String = ToolJson.write(
         mapOf(
@@ -186,7 +200,7 @@ internal class TaskTools(private val project: Project) {
 
     fun get(id: String): String {
         val task = find(id)
-        return ToolJson.write(views.detail(task) { CodeAnchors.currentLine(project, it) })
+        return ToolJson.write(views.detail(task, ::lineNow))
     }
 
     fun create(
@@ -298,7 +312,7 @@ internal class TaskTools(private val project: Project) {
     /** La tarea tal y como quedó, leída de la base: si no está, no se guardó. */
     private fun saved(id: TaskId): String {
         val task = tasks.task(id) ?: throw ToolError("Tasklane could not save the task. See the IDE log.")
-        return ToolJson.write(views.detail(task) { CodeAnchors.currentLine(project, it) })
+        return ToolJson.write(views.detail(task, ::lineNow))
     }
 
     private fun writable(repo: RepoKey) {
@@ -313,6 +327,10 @@ internal class TaskTools(private val project: Project) {
     private fun anchorOf(text: String): CodeAnchor {
         val reference = AnchorReference.parse(text)
             ?: throw ToolError("Invalid code location \"$text\". Use path:line or path:line-endLine, relative to the project root.")
+        // Antes de buscarlo: ni siquiera se dice si lo de fuera existe.
+        if (!bounds.accepts(reference.path)) {
+            throw ToolError("\"${reference.path}\" is outside the project. Use a path relative to the project root.")
+        }
         refresh(reference.path)
         return when (val lookup = CodeAnchors.fromReference(project, reference)) {
             is CodeAnchors.Lookup.Found -> lookup.anchor
@@ -347,11 +365,20 @@ internal class TaskTools(private val project: Project) {
      * una línea que ya no existe. Ver `CodeAnchors.currentLine`.
      */
     private fun refresh(path: String) {
-        val absolute = if (path.startsWith("/") || WINDOWS_ROOT.containsMatchIn(path)) path
+        val absolute = if (CodeAnchors.isAbsolute(path)) path
         else project.basePath?.let { "${it.trimEnd('/')}/$path" } ?: return
         val file = LocalFileSystem.getInstance().refreshAndFindFileByPath(absolute) ?: return
         VfsUtil.markDirtyAndRefresh(false, false, false, file)
     }
+
+    /**
+     * La línea de hoy de un ancla, o `null` si su fichero ya no está. De uno de fuera del
+     * proyecto, que lo ancló una persona, la que se guardó: ver [ProjectBounds].
+     */
+    private fun lineNow(anchor: CodeAnchor): Int? =
+        if (bounds.contains(anchor.path)) CodeAnchors.currentLine(project, anchor) else anchor.line
+
+    private fun folder(path: String): Path? = runCatching { Path.of(path) }.getOrNull()
 
     private fun openCount(repo: RepositoryRef): Int =
         config.states.filter { !it.terminal }.sumOf { tasks.listed(repo.key, it.id, 0, now).second }
@@ -364,6 +391,5 @@ internal class TaskTools(private val project: Project) {
     private companion object {
         const val ALL = "all"
         const val MAX_LIMIT = 200
-        val WINDOWS_ROOT = Regex("""^[A-Za-z]:/""")
     }
 }

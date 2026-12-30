@@ -5,6 +5,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.diagnostic.ControlFlowException
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.SystemInfo
 import com.tasklane.TasklaneBundle
 import com.tasklane.data.config.AgentSettings
 import com.tasklane.domain.agent.Agent
@@ -39,10 +40,12 @@ internal object AgentHandOff {
         val terminal = AgentTerminal.find() ?: return false
         val template = agent.command
         if (template.isBlank()) return false
+        if (AgentRequest.isQuoted(template, SystemInfo.isWindows)) return refuse(project)
         val prompt = AgentRequest.prompt(AgentSettings.getInstance().prompt, task)
         return try {
             terminal.open(project, directoryOf(project, task), AgentRequest.tabName(agent, task)) { shell ->
-                AgentRequest.command(template, prompt, task, shell).orEmpty()
+                // La shell de la pestaña puede no ser ninguna de las que se esperaban.
+                AgentRequest.command(template, prompt, task, shell) ?: "".also { refuse(project) }
             }
             true
         } catch (e: Exception) {
@@ -51,6 +54,12 @@ internal object AgentHandOff {
             notify(project, TasklaneBundle.message("agent.open.failed", e.message.orEmpty()), NotificationType.ERROR)
             false
         }
+    }
+
+    /** La orden pone comillas alrededor de un marcador. Ver [AgentRequest.isQuoted]. */
+    private fun refuse(project: Project): Boolean {
+        notify(project, TasklaneBundle.message("agent.quoted"), NotificationType.ERROR)
+        return false
     }
 
     /** La petición al portapapeles, para pegarla en el chat de un agente sin terminal. */

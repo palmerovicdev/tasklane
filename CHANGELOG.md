@@ -48,6 +48,15 @@ Todas las versiones publicables del plugin. El formato sigue
 - Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
   reparación.
 
+### Seguridad
+- **Una orden de agente con comillas alrededor de un marcador, como `claude "{prompt}"`, ya no se
+  ejecuta**: las comillas se cruzaban con las que pone Tasklane, y un `$(…)` en el título de una
+  tarea se ejecutaba en la terminal. Los ajustes no la guardan y *Hand Off to Agent* lo dice. La
+  orden de fábrica nunca tuvo el problema.
+- **Un agente sólo ancla ficheros del proyecto, y sólo de ellos lee la línea de hoy.** Con una ruta
+  absoluta, con `..` o por un enlace, las herramientas MCP podían devolver una línea de cualquier
+  fichero que el IDE pudiera leer. Lo que ancle una persona fuera del proyecto sigue valiendo.
+
 ### Compatibilidad
 - **No cambia el esquema de la base** (sigue en la versión 2): la `4.0.1` abre lo que escribe la
   `4.1.0`. Pero no uses una versión anterior a la vez que otro programa que escriba en la base: no
