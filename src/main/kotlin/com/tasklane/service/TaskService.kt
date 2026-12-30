@@ -782,15 +782,15 @@ class TaskService(
                 // sería decirle al usuario que se perdió algo que él mismo pidió deshacer.
                 if (e is ControlFlowException || e is CancellationException) throw e
                 failed = true
+                if (command is TaskCommand.ConfigChanged) keepConfig(command.config, before.config)
                 if (e is HierarchyViolation) {
                     onRejected?.invoke()
-                    if (command is TaskCommand.ConfigChanged) configService.update(before.config)
                     notify(TasklaneBundle.message("notification.hierarchy.title"), e.message.orEmpty(), NotificationType.WARNING)
                 } else {
                     // Otro programa tenía la base: no se escribió nada, y un `⌘Z` que no pudo
                     // ser sigue en su pila para volver a pedirlo.
                     if (Sql.isBusy(e)) onRejected?.invoke()
-                    report(e)
+                    report(e, busy = if (command is TaskCommand.ConfigChanged) "notification.save.busy.settings" else "notification.save.busy")
                 }
                 null
             }
@@ -802,6 +802,16 @@ class TaskService(
         applied?.parked?.takeIf { it.count > 0 }?.let(::reportParked)
         if (touched && !change.isEmpty) onChange?.invoke(change)
         if (applied != null && anchored.isNotEmpty()) _anchorsWritten.tryEmit(anchored)
+    }
+
+    /**
+     * Unos ajustes que no llegaron a la base **vuelven a como estaban**. Las filas llevan copiado
+     * lo que dicen los estados y las prioridades, y se recolocan comparando con los de antes: con
+     * los nuevos en `tasklane.xml` y las filas sin tocar, la sesión siguiente parte de los nuevos
+     * y no ve nada que recolocar. Salvo que ya haya otros después, que se aplicarán en su turno.
+     */
+    private fun keepConfig(refused: TasklaneConfig, before: TasklaneConfig) {
+        if (configService.config.value == refused) configService.update(before)
     }
 
     /** Un comando sobre un repositorio abierto en solo lectura no se aplica. */
@@ -1916,7 +1926,7 @@ class TaskService(
             .notify(project)
     }
 
-    private fun report(error: Throwable) {
+    private fun report(error: Throwable, busy: String = "notification.save.busy") {
         if (StoreRecovery.isCorruption(error)) {
             thisLogger().warn("Tasklane: la base de tareas falló por daño al escribir", error)
             markDamaged(error.message ?: error.javaClass.simpleName)
@@ -1928,7 +1938,7 @@ class TaskService(
             thisLogger().warn("Tasklane: otro programa tiene reservada la base de tareas", error)
             notify(
                 TasklaneBundle.message("notification.save.title"),
-                TasklaneBundle.message("notification.save.busy"),
+                TasklaneBundle.message(busy),
                 NotificationType.WARNING,
             )
             return

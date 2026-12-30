@@ -1,6 +1,7 @@
 package com.tasklane.service
 
 import com.tasklane.data.sqlite.TaskStore
+import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.ServiceFixture.Companion.REPO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,5 +44,32 @@ class BusyServiceTest {
 
             eventually("la marca se quedó puesta") { marks.chore("removing:root") == null }
         }
+    }
+
+    // --------------------------------------------------------------------- los ajustes
+
+    /**
+     * Las filas llevan copiado lo que dicen los estados, y se recolocan al cambiarlos. Con los
+     * ajustes nuevos en `tasklane.xml` y las filas viejas en la base, la sesión siguiente
+     * parte de los nuevos y no ve nada que recolocar.
+     */
+    @Test
+    fun `unos ajustes que no se pudieron aplicar vuelven a como estaban, y se dice`() = ServiceFixture.use {
+        create("a", TasklaneConfig.DOING)
+        val before = config.config.value
+        val next = before.copy(states = before.states.map { if (it.id == TasklaneConfig.DOING) it.copy(terminal = true) else it }).normalized()
+
+        held {
+            config.update(next)
+            eventually("no se dijo") { notes.isNotEmpty() }
+        }
+
+        eventually("los ajustes se quedaron cambiados") { config.config.value == before }
+        assertEquals(before, service.snapshot.value.config)
+        assertTrue(notes.single(), "settings" in notes.single())
+
+        config.update(next)
+        eventually("ya libre, no se aplicaron") { service.snapshot.value.config == next }
+        assertEquals(next, config.config.value)
     }
 }
