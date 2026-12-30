@@ -87,6 +87,13 @@ internal class Sql(
     /** True only while the current thread owns this connection's transaction. */
     val inTransaction: Boolean get() = lock.isHeldByCurrentThread
 
+    /**
+     * Cuántas transacciones ha abierto esta conexión. Distingue la de ahora de la anterior: lo
+     * que se leyó en otra pudo cambiarlo otro programa. Sólo vale dentro de una.
+     */
+    var transactions: Long = 0
+        private set
+
     fun execute(sql: String) = locked {
         val statement = connection.createStatement()
         try {
@@ -165,6 +172,7 @@ internal class Sql(
         try {
             if (lock.holdCount > 1) return block()
             execute(if (immediate) "BEGIN IMMEDIATE" else "BEGIN")
+            transactions++
             val result = try {
                 block()
             } catch (e: Throwable) {

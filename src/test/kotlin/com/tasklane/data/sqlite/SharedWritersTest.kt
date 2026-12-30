@@ -34,6 +34,8 @@ class SharedWritersTest {
 
     private fun TaskStore.put(vararg tasks: Task) = apply(CONFIG, listOf(Mutation.Upsert(tasks.toList())))
 
+    private fun seqs(db: TaskDb): List<Long> = db.reader.rows("SELECT seq FROM task ORDER BY seq") { it.getLong(0) }
+
     private fun assertSound(db: TaskDb) = assertEquals(emptyList<String>(), StoreAudit.check(db.writer))
 
     // -------------------------------------------------- la base se reserva al empezar
@@ -82,5 +84,48 @@ class SharedWritersTest {
                 TaskDb.open(dir).use { ide -> assertEquals(0, ide!!.reader.count("SELECT count(*) FROM task")) }
             }
         }
+    }
+
+    // --------------------------------------------------------------------------- seq
+
+    /**
+     * El número de fila de una tarea nueva se calcula al guardarla. Calculado al abrir, dos
+     * programas reparten los mismos y el segundo en guardar falla.
+     */
+    @Test
+    fun `las tareas nuevas de los dos no chocan`() = withBoth { ide, other ->
+        val mine = TaskStore(ide)
+        val theirs = TaskStore(other)
+        mine.put(task("a"))
+        theirs.put(task("b"), task("c"))
+        mine.put(task("d"))
+        theirs.importBatch((0 until 5).map { task("bulk-$it") }, CONFIG)
+        mine.importBatch(listOf(task("e"), task("f")), CONFIG)
+        theirs.write { theirs.applyImportUnchecked(CONFIG, listOf(task("g"))) }
+        mine.put(task("h"))
+
+        assertEquals((1L..13L).toList(), seqs(ide))
+        assertSound(ide)
+    }
+
+    /** Dentro de una transacción no se repite ni aunque se borre la última, y pasa del `Int`. */
+    @Test
+    fun `el numero de fila no se repite en una transaccion ni se corta en un entero`() = withBoth { ide, _ ->
+        val store = TaskStore(ide)
+        store.put(task("a"))
+        val far = Int.MAX_VALUE.toLong() + 10
+        store.write {
+            store.put(task("b"))
+            val b = ide.writer.first("SELECT seq FROM task WHERE id = 'b'") { it.getLong(0) }!!
+            store.apply(CONFIG, listOf(Mutation.Delete(listOf(com.tasklane.domain.model.TaskId("b")))))
+            store.put(task("c"))
+            assertEquals(b + 1, ide.writer.first("SELECT seq FROM task WHERE id = 'c'") { it.getLong(0) })
+        }
+        ide.writer.update("INSERT INTO task_fts (task_fts, rowid, title, body, tags_text, files_text) SELECT 'delete', seq, title, body, tags_text, files_text FROM task WHERE id = 'c'")
+        ide.writer.update("UPDATE task SET seq = ? WHERE id = 'c'", far)
+        ide.writer.update("INSERT INTO task_fts (rowid, title, body, tags_text, files_text) SELECT seq, title, body, tags_text, files_text FROM task WHERE id = 'c'")
+        store.put(task("d"))
+        assertEquals(far + 1, seqs(ide).last())
+        assertSound(ide)
     }
 }

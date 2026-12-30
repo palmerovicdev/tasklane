@@ -19,7 +19,6 @@ import com.tasklane.domain.model.Task
 import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import java.time.Instant
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * El almacén: la única pieza que escribe en `tasklane.db`.
@@ -52,7 +51,8 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * El rowid no se deja a SQLite porque la migración necesita poder escribir la fila de
  * la tarea y la del índice de texto **en la misma tanda**, y una inserción por lotes no
- * devuelve rowids. Ver la nota 3 de [TaskSchema].
+ * devuelve rowids. Ver la nota 3 de [TaskSchema]. Se calcula **dentro de cada transacción** y
+ * no al abrir: ver [takeSeq].
  *
  * **Bloqueante y fuera del EDT** salvo los comandos sueltos del usuario, que son una
  * transacción de un puñado de sentencias indexadas.
@@ -61,8 +61,27 @@ internal class TaskStore(private val db: TaskDb) {
 
     private val sql = db.writer
 
-    /** El siguiente `seq` libre. Ver el KDoc de la clase. */
-    private val nextSeq = AtomicLong(sql.count("SELECT coalesce(max(seq), 0) FROM task").toLong() + 1)
+    /** El siguiente `seq` libre, y en qué transacción se calculó. Ver [takeSeq]. */
+    private var nextSeq = 0L
+    private var seqTransaction = 0L
+
+    /**
+     * El `seq` de una fila nueva.
+     *
+     * Se pregunta por el más alto **una vez por transacción** y a partir de ahí se cuenta.
+     * Una vez basta porque la transacción reserva la base al empezar —ver [Sql.transaction]—, y
+     * es un salto al final del árbol, así que una tanda de miles de filas no lo nota. Preguntarlo
+     * al abrir, que es lo que se hacía, repartía los mismos números que otro programa con la
+     * base abierta, y el segundo en guardar fallaba.
+     */
+    private fun takeSeq(): Long {
+        check(sql.inTransaction) { "Un `seq` sólo vale en la transacción que lo escribe." }
+        if (seqTransaction != sql.transactions) {
+            nextSeq = (sql.first("SELECT coalesce(max(seq), 0) FROM task") { it.getLong(0) } ?: 0L) + 1
+            seqTransaction = sql.transactions
+        }
+        return nextSeq++
+    }
 
     val readOnly: Boolean get() = db.readOnly
 
@@ -406,7 +425,7 @@ internal class TaskStore(private val db: TaskDb) {
                 val old = olds[task.id.value]
                 val tags = TaskRows.tagsText(task)
                 val files = TaskRows.filesText(task)
-                seqs[i] = old?.seq ?: nextSeq.getAndIncrement()
+                seqs[i] = old?.seq ?: takeSeq()
                 if (old != null) deltas.remove(old)
                 val sameText = old != null && old.title == task.title && old.body == task.body &&
                     old.tags == tags && old.files == files
@@ -1120,7 +1139,7 @@ internal class TaskStore(private val db: TaskDb) {
         if (tasks.isEmpty()) return
         sql.transaction {
             val deltas = Deltas()
-            val seqs = LongArray(tasks.size) { nextSeq.getAndIncrement() }
+            val seqs = LongArray(tasks.size) { takeSeq() }
 
             sql.batch(
                 TaskRows.INSERT_NEW.trimIndent(),
