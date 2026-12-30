@@ -166,9 +166,13 @@ class SharedWritersTest {
             }
         }
         inside.await()
-        assertFalse(ide.changedOutside())
-        done.countDown()
-        writing.join()
+        try {
+            assertFalse(ide.changedOutside())
+        } finally {
+            // También si falla: el hilo se quedaría esperando y las pruebas no terminarían nunca.
+            done.countDown()
+            writing.join()
+        }
         assertTrue(ide.changedOutside())
     }
 
