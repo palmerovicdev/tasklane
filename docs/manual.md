@@ -379,6 +379,10 @@ del editor: una tarea apuntada de prisa no nace distinta de una escrita con calm
 | Etiquetas y código | Fichas; las del código son las anclas de la tarea |
 | `Escape` | Cierra el diálogo aunque el cursor esté dentro del cuerpo |
 
+Al editar se guarda **sólo lo que se tocó**: lo que un agente u otro programa cambie en la misma
+tarea con el diálogo abierto se queda. Si los dos cambian el mismo campo, gana el diálogo. Y si la
+tarea se borró entretanto, *Save as New Task* la crea de nuevo con lo escrito.
+
 ### Vencimiento, etiquetas y marcadores
 
 Los tres se editan en el diálogo de la tarea y son campos del modelo, no texto del
@@ -1074,6 +1078,10 @@ actúan al pulsarlos.
 
 - **Una base local por proyecto**, `.idea/tasklane/tasklane.db` (SQLite), con su propio
   `.gitignore`: nada entra en el `git status` si no lo pides.
+- **Otro programa puede usar la misma base a la vez**, como la versión de terminal de Tasklane. Lo
+  que escribe aparece en el IDE en un segundo, `⌘Z` sólo deshace lo propio, y mientras se vacía o
+  se quita un repositorio nadie puede añadirle tareas. Si el otro tiene la base ocupada más de tres
+  segundos, un aviso dice que el cambio no se aplicó y hay que repetirlo.
 - **Copia diaria**, `tasklane.db.backup`, en segundo plano y sólo si hubo cambios. Ver
   [Qué se versiona y qué no](#qué-se-versiona-y-qué-no).
 - **Comprobación tras un cierre inesperado del IDE.** Si la base tiene daños se deja de

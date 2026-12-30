@@ -10,6 +10,29 @@ Todas las versiones publicables del plugin. El formato sigue
 > `changeNotes` en `build.gradle.kts` —que es lo que sale en la ficha del Marketplace y
 > en el diálogo de actualización del IDE— y este fichero.
 
+## [Unreleased]
+
+### Añadido
+- **Otro programa puede tener la misma base abierta a la vez**, como la versión de terminal de
+  Tasklane: ninguno pierde lo que escribe el otro, y lo que cambia por fuera aparece en la ventana,
+  la barra de estado y el editor en un segundo.
+- Si la tarea que se está editando se borra desde otro sitio, al guardar el diálogo ofrece
+  crearla de nuevo con lo escrito. Antes se perdía sin avisar.
+
+### Cambiado
+- Vaciar o quitar un repositorio se anuncia en la base mientras dura, para que otro programa no le
+  añada tareas que se borrarían.
+- Si otro programa tiene ocupada la base más de tres segundos, un aviso dice que el cambio no se
+  aplicó.
+
+### Corregido
+- **El diálogo de edición guarda sólo lo que se tocó.** Guardaba todos los campos como estaban al
+  abrirlo, y devolvía a como estaba lo que un agente hubiera cambiado entretanto.
+- Deshacer el borrado de una secundaria cuya principal ya no existe la devuelve suelta, en vez de
+  rechazarse.
+- Un daño en la base que ve una lectura se avisa en cualquier sesión, y no sólo después de una
+  reparación.
+
 ## [4.0.1]
 
 ### Corregido
