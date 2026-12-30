@@ -22,8 +22,11 @@ import com.tasklane.service.TaskService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.util.concurrent.CancellationException
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Las anclas frente al sistema de ficheros (2.13.0): se van con el fichero cuando se
@@ -96,12 +99,21 @@ internal class AnchorFiles(
         }
         scope.launch { watchScans() }
         scope.launch { tasks.anchorsWritten.collect { work.trySend(Work.Check(it)) } }
+        // Lo que escribe otro programa no dice qué anclas trae, así que se miran todas; y como
+        // eso es una comprobación en el disco por ruta, no más de una vez cada [OUTSIDE_GAP]:
+        // lo que cambie entretanto se junta en la siguiente.
+        scope.launch {
+            tasks.changedOutside.drop(1).collect {
+                work.trySend(Work.Scan)
+                delay(OUTSIDE_GAP)
+            }
+        }
     }
 
     /**
      * Cuándo hace falta mirarlas todas: al empezar, al terminar de importar el `tasks.xml`
      * de una versión anterior —escribe en la base sin pasar por los comandos— y cuando la
-     * base aparece después de recuperarla.
+     * base aparece después de recuperarla. Lo que escribe otro programa va aparte: ver `init`.
      */
     private suspend fun watchScans() {
         var busy = true
@@ -206,6 +218,8 @@ internal class AnchorFiles(
     }
 
     companion object {
+        private val OUTSIDE_GAP = 5.seconds
+
         fun getInstance(project: Project): AnchorFiles = project.service()
     }
 }

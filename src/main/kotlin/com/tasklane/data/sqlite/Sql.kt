@@ -129,6 +129,19 @@ internal class Sql(
         }
     }
 
+    /**
+     * Como [first], pero **sin esperar**: si otro hilo tiene la conexión, `null`. Para lo que se
+     * pregunta cada poco y puede dejarlo para la vez siguiente.
+     */
+    fun <T : Any> firstIfIdle(sql: String, read: (Row) -> T): T? {
+        if (!lock.tryLock()) return null
+        return try {
+            first(sql, read = read)
+        } finally {
+            lock.unlock()
+        }
+    }
+
     /** `SELECT count(*)` y parientes: una fila, una columna, un entero. */
     fun count(sql: String, vararg params: Any): Int =
         first(sql, *params) { it.getInt(0) } ?: 0

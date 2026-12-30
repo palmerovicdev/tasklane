@@ -80,6 +80,7 @@ import kotlin.coroutines.startCoroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -94,6 +95,7 @@ import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Punto único de mutación del modelo y única capa que habla con el almacén.
@@ -223,6 +225,14 @@ class TaskService(
     internal val anchorsWritten: SharedFlow<Set<String>> = _anchorsWritten.asSharedFlow()
 
     /**
+     * Sube cada vez que otro programa escribe en la base. Para quien no pregunta a la base en
+     * cada repintado y necesita saber que algo cambió **sin pasar por un comando**: las anclas
+     * nuevas, que [anchorsWritten] no puede decir. Lo demás mira [snapshot]. Ver [watchOutside].
+     */
+    private val _changedOutside = MutableStateFlow(0L)
+    internal val changedOutside: StateFlow<Long> = _changedOutside.asStateFlow()
+
+    /**
      * Lo que acaba de añadir un gesto de la persona: anclas y capturas nuevas (P35). Lo
      * escuchan los *Got It* de la primera vez, el del ancla en el editor y el de la captura
      * en la tarjeta. Sale del mismo [Change] que `⌘Z`, así que lo del agente por MCP no pasa.
@@ -282,6 +292,37 @@ class TaskService(
                 apply(TaskCommand.RepositoriesChanged(repositories))
                 importPending()
             }
+        }
+        scope.launch(Dispatchers.IO) { watchOutside() }
+    }
+
+    /**
+     * Mira cada poco si otro programa —la versión de terminal— escribió en la base, y entonces
+     * repinta. Vive lo que el proyecto abierto. Preguntando y no por un aviso del sistema de
+     * ficheros porque el diario de WAL también lo escribe el propio IDE, y sólo SQLite sabe de
+     * quién es cada cambio: ver [TaskDb.changedOutside].
+     *
+     * Con subir la revisión basta para la lista, la búsqueda, la barra de estado y las marcas
+     * del editor, que vuelven a preguntar. El catálogo no la mira y hay que decírselo: conserva
+     * un repositorio que ya no se detecta sólo mientras le queden tareas.
+     */
+    private suspend fun watchOutside() {
+        var failing = false
+        while (true) {
+            delay(OUTSIDE_PERIOD)
+            val changed = try {
+                (db?.changedOutside() == true).also { failing = false }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // Una vez y no cada segundo: lo que haga falta decir lo dice quien lee o escribe.
+                if (!failing) thisLogger().warn("Tasklane: no se pudo mirar si la base cambió por fuera", e)
+                failing = true
+                false
+            }
+            if (!changed) continue
+            refreshView()
+            _changedOutside.value++
+            registry.refresh()
         }
     }
 
@@ -1900,6 +1941,9 @@ class TaskService(
 
     companion object {
         const val NOTIFICATION_GROUP = "Tasklane"
+
+        /** Cada cuánto se mira si otro programa escribió en la base. Ver [watchOutside]. */
+        private val OUTSIDE_PERIOD = 1.seconds
 
         /**
          * Hasta cuántas filas se aplica un lote en el acto, sin barra. Ver [applyAll].

@@ -60,7 +60,24 @@ internal class TaskDb private constructor(
     val dirty: Boolean,
     /** El aviso de daño de todas las conexiones de esta base. Ver [CorruptionSignal]. */
     val corruption: CorruptionSignal = CorruptionSignal(),
+    /** La versión de los datos que ya se vio. Sólo la toca [changedOutside]. */
+    private var dataVersion: Long,
 ) : AutoCloseable {
+
+    /**
+     * Si **otro programa** escribió en la base desde la última vez que se preguntó.
+     *
+     * `PRAGMA data_version` cambia con lo que confirma cualquier otra conexión y no con lo de
+     * la propia, así que se pregunta en la de escritura, que es la única por la que escribe el
+     * plugin. Es una lectura de la cabecera del diario. **No espera**: con la conexión ocupada
+     * —una importación— dice que no, y el cambio se ve la vez siguiente. Para un solo hilo.
+     */
+    fun changedOutside(): Boolean {
+        val now = writer.firstIfIdle(DATA_VERSION) { it.getLong(0) } ?: return false
+        if (now == dataVersion) return false
+        dataVersion = now
+        return true
+    }
 
     /**
      * Cierra, pero antes le deja a SQLite apuntar lo que haya aprendido de las consultas.
@@ -166,6 +183,8 @@ internal class TaskDb private constructor(
 
     companion object {
 
+        private const val DATA_VERSION = "PRAGMA data_version"
+
         const val FILE_NAME = com.tasklane.data.store.StorageLayout.DB_FILE
 
         /**
@@ -255,6 +274,7 @@ internal class TaskDb private constructor(
             var reader: Sql? = null
             val version: Int
             val future: Boolean
+            val dataVersion: Long
             try {
                 version = writer.count("PRAGMA user_version")
                 future = version > TaskSchema.VERSION
@@ -294,6 +314,8 @@ internal class TaskDb private constructor(
 
                 reader = Sql(file, readOnly = true, signal = signal)
                 for (pragma in TaskSchema.READ_PRAGMAS) reader.execute(pragma)
+                // Antes de que nadie lea nada: lo que cambie a partir de aquí hay que repintarlo.
+                dataVersion = writer.first(DATA_VERSION) { it.getLong(0) } ?: 0L
             } catch (e: Exception) {
                 // Un fichero dañado falla aquí, y la recuperación lo tiene que poder mover:
                 // en Windows, con una conexión abierta, no se puede.
@@ -310,6 +332,7 @@ internal class TaskDb private constructor(
                 readOnly = future,
                 dirty = dirty,
                 corruption = signal,
+                dataVersion = dataVersion,
             )
         }
     }

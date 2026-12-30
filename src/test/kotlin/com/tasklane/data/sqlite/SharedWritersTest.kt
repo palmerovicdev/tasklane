@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
+import kotlin.concurrent.thread
 
 /**
  * **Dos programas con la misma base abierta**: el IDE y la versión de terminal. Cada uno se
@@ -130,6 +132,44 @@ class SharedWritersTest {
         store.put(task("d"))
         assertEquals(far + 1, seqs(ide).last())
         assertSound(ide)
+    }
+
+    // ------------------------------------------------------ enterarse de lo de fuera
+
+    @Test
+    fun `se nota lo que escribe el otro, una vez, y no lo propio`() = withBoth { ide, other ->
+        assertFalse("recién abierta no ha cambiado nada", ide.changedOutside())
+        TaskStore(ide).put(task("a"))
+        RepoSnapshot.open(ide, REPO, CONFIG) { it.total }
+        assertFalse("lo propio ya repinta por su camino", ide.changedOutside())
+
+        TaskStore(other).put(task("b"))
+        assertTrue(ide.changedOutside())
+        assertFalse(ide.changedOutside())
+
+        // Lo propio después de lo ajeno no lo tapa.
+        TaskStore(other).put(task("c"))
+        TaskStore(ide).put(task("d"))
+        assertTrue(ide.changedOutside())
+    }
+
+    /** Mirar no puede quedarse detrás de una escritura larga: se salta el turno y se mira después. */
+    @Test
+    fun `con la conexion ocupada se salta el turno sin perder el cambio`() = withBoth { ide, other ->
+        TaskStore(other).put(task("a"))
+        val inside = CountDownLatch(1)
+        val done = CountDownLatch(1)
+        val writing = thread {
+            ide.writer.transaction {
+                inside.countDown()
+                done.await()
+            }
+        }
+        inside.await()
+        assertFalse(ide.changedOutside())
+        done.countDown()
+        writing.join()
+        assertTrue(ide.changedOutside())
     }
 
     // ------------------------------------------------------------ las marcas de `chore`
