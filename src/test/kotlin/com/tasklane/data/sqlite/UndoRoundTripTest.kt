@@ -270,6 +270,18 @@ class UndoRoundTripTest {
     }
 
     @Test
+    fun `volver bajo su principal la deja suelta si el otro puso la principal debajo de ella`() = withOther { ide, other ->
+        ide.family()
+        val detached = ide.recorded(TaskCommand.UpdateTask(REPO, TaskId("hija"), parentId = Optional.empty()))
+        other.recorded(TaskCommand.UpdateTask(REPO, TaskId("madre"), parentId = Optional.of(TaskId("hija"))))
+
+        ide.recorded(TaskCommand.Revert(detached))
+
+        assertNull(ide.task(TaskId("hija"))!!.parentId)
+        assertEquals(TaskId("hija"), ide.task(TaskId("madre"))!!.parentId)
+    }
+
+    @Test
     fun `reabrir una secundaria al deshacer la suelta si el otro termino su principal`() = withOther { ide, other ->
         ide.family()
         val done = ide.recorded(state("hija", TasklaneConfig.DONE))

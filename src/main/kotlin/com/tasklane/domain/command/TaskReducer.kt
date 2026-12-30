@@ -519,6 +519,8 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
      *
      * - Una secundaria cuya principal ya no existe, o está terminada y ella no, vuelve **suelta**,
      *   como la deja borrar una principal.
+     * - Una que volvía bajo otra que ahora cuelga **de ella** se queda suelta: sería su propia
+     *   antecesora.
      * - Una principal que iba a quedar terminada y tiene una secundaria abierta **sigue abierta**.
      *   Lo demás del paso se aplica, y a la secundaria, que es de otro, no se la toca.
      *
@@ -537,8 +539,10 @@ class TaskReducer(private val clock: Clock = Clock.systemUTC()) {
                 val task = all.getValue(id)
                 val parentId = task.parentId ?: continue
                 val parent = all[parentId]
+                val loops = id in returning && generateSequence(parent) { all[it.parentId] }.take(all.size).any { it.id == id }
                 val open = current[parentId]?.takeIf { !closed(it) }
                 val fixed = when {
+                    loops -> task.copy(parentId = null)
                     parent != null && (closed(task) || !closed(parent)) -> continue
                     parent != null && open != null && parentId in returning ->
                         parent.copy(stateId = open.stateId, completedAt = open.completedAt, updatedAt = open.updatedAt)
