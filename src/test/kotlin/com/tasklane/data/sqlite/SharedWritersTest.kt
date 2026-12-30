@@ -215,13 +215,50 @@ class SharedWritersTest {
     fun `quitar un repositorio se anuncia y se retira`() = withBoth { ide, other ->
         val mine = TaskStore(ide)
         mine.put(task("a"), task("b", repo = RepoKey("web-1234abcd")))
-        mine.announceRemoval(REPO, 42)
+        val marks = RemovalMarks(mine)
+        marks.announce(REPO, 42)
         assertEquals(Chore(42, 0), TaskStore(other).chore("removing:root"))
         while (mine.forgetBatch(REPO, limit = 1) > 0) assertEquals(0L, TaskStore(other).chore("removing:root")?.n)
-        mine.endRemoval(REPO)
+        marks.retire(43)
+        assertEquals("mientras se quita no se retira", 0L, TaskStore(other).chore("removing:root")?.n)
+        marks.end(REPO)
+        marks.retire(44)
         assertEquals(null, TaskStore(other).chore("removing:root"))
         assertEquals("la otra marca sigue", 1L, TaskStore(other).chore("shared-writers")?.n)
         assertSound(ide)
+    }
+
+    /** Con el otro a mitad de una importación, abrir ni espera ni falla: lo deja para luego. */
+    @Test
+    fun `lo que no se pudo dejar en orden al abrir se termina despues`() = withDir { dir ->
+        TaskDb.open(dir)!!.use { other ->
+            val theirs = TaskStore(other)
+            theirs.announceRemoval(REPO, 5)
+            theirs.announceRemoval(RepoKey("web-1234abcd"), 5)
+            theirs.forgetChore("shared-writers")
+            lateinit var ide: TaskDb
+            other.writer.transaction { ide = (TaskDb.openChecked(dir) as TaskDb.Opening.Ready).db }
+            ide.use {
+                val marks = RemovalMarks(TaskStore(ide))
+                // Uno de ellos se vuelve a quitar, ahora de verdad.
+                marks.announce(REPO, 6)
+                other.writer.transaction { marks.retire(7) }
+                assertEquals(null, theirs.chore("shared-writers"))
+
+                marks.retire(8)
+                assertEquals(Chore(8, 1), theirs.chore("shared-writers"))
+                assertEquals(null, theirs.chore("removing:web-1234abcd"))
+                assertEquals("el que se está quitando sigue anunciado", Chore(6, 0), theirs.chore("removing:root"))
+            }
+        }
+    }
+
+    @Test
+    fun `sin esperar a nadie, y despues se vuelve a esperar`() = withBoth { ide, other ->
+        val refused = other.writer.transaction { ide.writer.transactionIfFree { "sí" } }
+        assertEquals(null, refused)
+        assertEquals("sí", ide.writer.transactionIfFree { "sí" })
+        assertEquals(Sql.BUSY_TIMEOUT_MS, ide.writer.count("PRAGMA busy_timeout"))
     }
 
     /** La recuperación copia `chore` del fichero dañado; las marcas no pueden estorbarle. */

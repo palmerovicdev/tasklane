@@ -184,19 +184,46 @@ internal class Sql(
         lock.lock()
         try {
             if (lock.holdCount > 1) return block()
-            execute(if (immediate) "BEGIN IMMEDIATE" else "BEGIN")
-            transactions++
-            val result = try {
-                block()
-            } catch (e: Throwable) {
-                runCatching { execute("ROLLBACK") }
-                throw e
-            }
-            execute("COMMIT")
-            return result
+            return begin(immediate, block)
         } finally {
             lock.unlock()
         }
+    }
+
+    /**
+     * Una transacción que escribe, **sin esperar a nadie**: `null`, y no hizo nada, si otro hilo
+     * tiene la conexión u otro programa la base. Para lo que se puede dejar para luego: esperar
+     * con la conexión cogida haría esperar también al comando que llegue detrás.
+     */
+    fun <T : Any> transactionIfFree(block: () -> T): T? {
+        if (!lock.tryLock()) return null
+        try {
+            if (lock.holdCount > 1) return block()
+            execute("PRAGMA busy_timeout = 0")
+            return try {
+                begin(immediate = true, block)
+            } catch (e: Exception) {
+                if (isBusy(e)) null else throw e
+            } finally {
+                execute("PRAGMA busy_timeout = $BUSY_TIMEOUT_MS")
+            }
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    /** Con [lock] ya cogido y sin otra transacción abierta. */
+    private fun <T> begin(immediate: Boolean, block: () -> T): T {
+        execute(if (immediate) "BEGIN IMMEDIATE" else "BEGIN")
+        transactions++
+        val result = try {
+            block()
+        } catch (e: Throwable) {
+            runCatching { execute("ROLLBACK") }
+            throw e
+        }
+        execute("COMMIT")
+        return result
     }
 
     /**

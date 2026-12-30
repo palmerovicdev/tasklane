@@ -35,6 +35,7 @@ import com.tasklane.data.config.TasklaneConfigService
 import com.tasklane.data.config.TasklaneWorkspaceService
 import com.tasklane.data.sqlite.Fts5Index
 import com.tasklane.data.sqlite.RepoSnapshot
+import com.tasklane.data.sqlite.RemovalMarks
 import com.tasklane.data.sqlite.Sql
 import com.tasklane.data.sqlite.SqlitePager
 import com.tasklane.data.sqlite.StoreMaintenance
@@ -157,6 +158,10 @@ class TaskService(
 
     @Volatile
     private var store: TaskStore? = db?.let(::TaskStore)
+
+    /** Lo que se le dice al otro programa sobre los repositorios que se quitan. */
+    @Volatile
+    private var marks: RemovalMarks? = store?.let(::RemovalMarks)
 
     /** La base se está recuperando (§6.2): nada se escribe hasta que termine. */
     @Volatile
@@ -305,12 +310,16 @@ class TaskService(
      * Con subir la revisión basta para la lista, la búsqueda, la barra de estado y las marcas
      * del editor, que vuelven a preguntar. El catálogo no la mira y hay que decírselo: conserva
      * un repositorio que ya no se detecta sólo mientras le queden tareas.
+     *
+     * De paso termina lo que al otro programa le quedó por decir porque tenía la base ocupada:
+     * ver [RemovalMarks.retire].
      */
     private suspend fun watchOutside() {
         var failing = false
         while (true) {
             delay(OUTSIDE_PERIOD)
             val changed = try {
+                if (!damaged) marks?.retire(nowMillis())
                 (db?.changedOutside() == true).also { failing = false }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -1263,27 +1272,29 @@ class TaskService(
      * fichero —son minutos con un millón— se borraría sin haber salido. La pestaña ve el
      * repositorio en solo lectura y apaga lo que escribe, que es lo que tiene que ver.
      *
+     * Sólo vale para este IDE, y por eso cabe en el EDT: a los demás se lo dice
+     * [announceRemoval].
+     *
      * @return `false` si ya lo estaba —otra operación en curso, o una base del futuro—, y
      *   entonces no se toca.
      */
     fun beginRemoval(repo: RepoKey): Boolean {
         val store = store ?: return false
-        if (store.readOnly || !readOnly.add(repo)) return false
-        // Y a quien tenga la misma base abierta desde otro programa, por lo mismo: antes de
-        // exportar y no antes de borrar. Sin poder decírselo no se empieza.
-        return runCatching { store.announceRemoval(repo, nowMillis()) }
-            .onFailure {
-                readOnly -= repo
-                thisLogger().warn("Tasklane: no se pudo anunciar que se va a quitar $repo", it)
-            }.isSuccess
+        return !store.readOnly && readOnly.add(repo)
     }
 
-    /** Retira lo que anunció [beginRemoval]. Si no se puede, lo hace la apertura siguiente. */
+    /**
+     * Se lo dice a quien tenga la misma base abierta desde otro programa, por lo mismo que
+     * [beginRemoval]: antes de exportar, y no antes de borrar. **Bloqueante**, porque la base
+     * puede tenerla el otro: llamar desde una tarea de fondo. Lanza si no se pudo decir —ver
+     * `Sql.isBusy`—, y entonces no se puede seguir. Lo retira [cancelRemoval] o el terminar.
+     */
+    internal fun announceRemoval(repo: RepoKey) {
+        marks?.announce(repo, nowMillis())
+    }
+
     private fun endRemoval(repo: RepoKey) {
-        val store = store ?: return
-        if (store.readOnly) return
-        runCatching { store.endRemoval(repo) }
-            .onFailure { thisLogger().warn("Tasklane: no se pudo retirar el anuncio de que se quitaba $repo", it) }
+        marks?.end(repo)
     }
 
     /** Lo devuelve a su estado si la exportación falló o se canceló: no se borró nada. */
@@ -1375,6 +1386,7 @@ class TaskService(
         try {
             val store = store ?: return 0
             if (store.readOnly) return 0
+            announceRemoval(repo)
             return forgetTasks(store, repo, onProgress)
         } finally {
             cancelRemoval(repo)
@@ -1594,6 +1606,7 @@ class TaskService(
         synchronized(gate) {
             db = opened
             store = TaskStore(opened)
+            marks = store?.let(::RemovalMarks)
             index.bind(Fts5Index(opened.reader))
             recovering = false
             _snapshot.value = _snapshot.value.touched()

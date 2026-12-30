@@ -1612,23 +1612,32 @@ internal class TaskStore(private val db: TaskDb) {
      *
      * **Sólo escribe si hace falta.** Reescribir la fecha en cada apertura haría constar la base
      * como cambiada sin que nadie hubiera tocado una tarea, y con eso una copia diaria de más
-     * —ver `StoreMaintenance.backup`—.
+     * —ver `StoreMaintenance.backup`—. Y **no espera** a que otro programa suelte la base: el
+     * proyecto se está abriendo. Lo que no se pudo lo termina [RemovalMarks].
      */
-    fun acceptWriters(at: Long) {
+    fun acceptWriters(at: Long) = settleMarks(at, removalsLeft())
+
+    /** Los repositorios anunciados como quitándose que hay ahora mismo en la base. */
+    fun removalsLeft(): Set<RepoKey> =
+        sql.rows("SELECT name FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING) { SharedMarks.repoOf(it.getString(0).orEmpty()) }.toSet()
+
+    /**
+     * Retira el anuncio de [ended] y deja la de [SharedMarks.WRITERS] si falta.
+     *
+     * @return `false` si la base estaba ocupada y queda por hacer.
+     */
+    fun settleMarks(at: Long, ended: Set<RepoKey>): Boolean {
         val marked = sql.count("SELECT count(*) FROM chore WHERE name = ? AND n = 1", SharedMarks.WRITERS) > 0
-        val left = sql.count("SELECT count(*) FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING) > 0
-        if (marked && !left) return
-        sql.transaction {
-            sql.update("DELETE FROM chore WHERE name LIKE ?", SharedMarks.ANY_REMOVING)
+        if (marked && ended.isEmpty()) return true
+        return sql.transactionIfFree {
+            ended.forEach { forgetChore(SharedMarks.removing(it)) }
             if (!marked) saveChore(SharedMarks.WRITERS, at, 1)
-        }
+            true
+        } ?: false
     }
 
     /** Anuncia que [repo] se va a vaciar o a quitar. Ver [SharedMarks.removing]. */
     fun announceRemoval(repo: RepoKey, at: Long) = saveChore(SharedMarks.removing(repo), at, 0)
-
-    /** Ya no: se terminó, falló o se canceló. */
-    fun endRemoval(repo: RepoKey) = forgetChore(SharedMarks.removing(repo))
 
     private fun blobRow(row: Sql.Row) = BlobRecord(
         id = AttachmentId(row.getString(0).orEmpty()),

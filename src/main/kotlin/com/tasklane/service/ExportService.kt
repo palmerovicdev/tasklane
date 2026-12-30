@@ -20,6 +20,7 @@ import com.intellij.openapi.ui.MessageDialogBuilder
 import com.intellij.openapi.ui.Messages
 import com.tasklane.TasklaneBundle
 import com.tasklane.data.config.TasklaneWorkspaceService
+import com.tasklane.data.sqlite.Sql
 import com.tasklane.data.sqlite.TaskArchive
 import com.tasklane.data.sqlite.TasksXmlWriter
 import com.tasklane.data.store.StorageLayout
@@ -570,6 +571,7 @@ class ExportService(private val project: Project) {
 
                 override fun run(indicator: ProgressIndicator) {
                     indicator.isIndeterminate = false
+                    service.announceRemoval(repo)
 
                     // 1. Exportar, sobre una foto. Cancelable.
                     val text = if (target == null) StringBuilder() else null
@@ -630,6 +632,7 @@ class ExportService(private val project: Project) {
 
                 override fun onThrowable(error: Throwable) {
                     if (!removed) service.cancelRemoval(repo)
+                    if (warnBusy(error, ref)) return
                     val message = when (error) {
                         is IncompleteExport ->
                             TasklaneBundle.message("export.remove.incomplete", ref.displayName, error.written, error.expected)
@@ -641,6 +644,14 @@ class ExportService(private val project: Project) {
                 }
             },
         )
+    }
+
+    /** Si lo que impidió quitar o vaciar [ref] es que otro programa tenía la base, lo dice. */
+    private fun warnBusy(error: Throwable, ref: RepositoryRef): Boolean {
+        if (!Sql.isBusy(error)) return false
+        thisLogger().warn("Tasklane: otro programa tiene reservada la base, y ${ref.key} no se quitó", error)
+        notify(TasklaneBundle.message("export.remove.locked", ref.displayName), NotificationType.WARNING)
+        return true
     }
 
     /** Lo exportado no cuadra con lo que la foto contaba: no se borra nada. */
@@ -803,6 +814,7 @@ class ExportService(private val project: Project) {
                     notify(TasklaneBundle.message("clear.done", removed, ref.displayName), NotificationType.INFORMATION)
 
                 override fun onThrowable(error: Throwable) {
+                    if (warnBusy(error, ref)) return
                     thisLogger().warn("Tasklane: no se pudo vaciar $repo", error)
                     notify(TasklaneBundle.message("clear.failed", ref.displayName, error.message.orEmpty()), NotificationType.ERROR)
                 }
