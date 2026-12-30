@@ -7,7 +7,6 @@ import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.project.Project
 import com.intellij.psi.PsiFile
 import com.tasklane.TasklaneBundle
-import com.tasklane.domain.command.TaskCommand
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
 
@@ -50,7 +49,7 @@ internal class TodoToTaskIntention : BaseIntentionAction() {
         val repo = snapshot.activeRepo
         val preview = found.anchor
 
-        val dialog = TaskEditDialog(
+        TaskEditDialog(
             project,
             snapshot.config,
             repo,
@@ -58,20 +57,6 @@ internal class TodoToTaskIntention : BaseIntentionAction() {
             initialTags = listOfNotNull(found.keyword.takeIf { it.isNotEmpty() }),
             initialAnchors = listOf(preview),
             isNew = true,
-        )
-        if (!dialog.showAndGet()) return
-
-        service.applyAll(
-            dialog.companions + TaskCommand.Create(
-                repo = repo,
-                body = dialog.body,
-                stateId = dialog.stateId,
-                priorityId = dialog.priorityId,
-                tags = dialog.tags,
-                dueDate = dialog.dueDate,
-                anchors = dialog.anchors,
-                parentId = dialog.parentId,
-            ),
-        )
+        ) { service.applyAll(it.companions + it.fields.create(repo), wait = true) }.show()
     }
 }

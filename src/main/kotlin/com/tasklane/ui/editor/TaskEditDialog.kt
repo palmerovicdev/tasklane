@@ -112,6 +112,8 @@ internal class TaskEditDialog(
     private val isNew: Boolean = initialBody.isEmpty(),
     initialParentId: TaskId? = null,
     private val editingTaskId: TaskId? = null,
+    /** Guarda lo que hay en el diálogo y dice si quedó guardado: si no, sigue abierto. */
+    private val save: (TaskEditDialog) -> Boolean,
 ) : DialogWrapper(project) {
 
     /**
@@ -351,28 +353,32 @@ internal class TaskEditDialog(
         }
 
     /**
+     * Lo que pasa al aceptar, **con el diálogo todavía abierto**: se pregunta, se guarda, y sólo
+     * entonces se cierra. Ver [SaveAttempt].
+     */
+    private val attempt = SaveAttempt(::isGone, ::confirmCreateAgain, ::hierarchyCompanions) { save(this) }
+
+    /**
      * What has to change along with this task for its hierarchy to hold: subtasks to complete
      * with it, or a closed parent to reopen. Goes in the same batch as the task itself.
      */
-    var companions: List<RepoScoped> = emptyList()
-        private set
-
-    /**
-     * The question is asked with the dialog still open. The store would refuse the task after
-     * closing it, and with it would go everything that was typed.
-     */
-    override fun doOKAction() {
-        if (isGone() && !confirmCreateAgain()) return
-        companions = hierarchyCompanions() ?: return
-        super.doOKAction()
-    }
+    val companions: List<RepoScoped> get() = attempt.companions
 
     /**
      * La tarea que se editaba se borró con el diálogo abierto —otro programa con la misma
      * base— y el usuario prefirió guardar lo escrito como una nueva.
      */
-    var createAgain: Boolean = false
-        private set
+    val createAgain: Boolean get() = attempt.createAgain
+
+    override fun doOKAction() {
+        setErrorText(null)
+        when (attempt.run()) {
+            SaveAttempt.Result.SAVED -> super.doOKAction()
+            // El motivo, si lo hay, ya lo dijo un aviso, que queda detrás de esta ventana.
+            SaveAttempt.Result.REFUSED -> setErrorText(TasklaneBundle.message("dialog.task.notSaved"))
+            SaveAttempt.Result.STAYED -> Unit
+        }
+    }
 
     private fun isGone(): Boolean = editingTaskId != null && TaskService.getInstance(project).task(editingTaskId) == null
 
@@ -381,13 +387,10 @@ internal class TaskEditDialog(
      * una tarea que no está no hace nada, y lo escrito se iría sin que nadie lo dijera. Decir
      * que no deja el diálogo como estaba, con el texto dentro.
      */
-    private fun confirmCreateAgain(): Boolean {
-        createAgain = MessageDialogBuilder.yesNo(
-            TasklaneBundle.message("dialog.task.gone.title"),
-            TasklaneBundle.message("dialog.task.gone.question"),
-        ).yesText(TasklaneBundle.message("dialog.task.gone.confirm")).noText(Messages.getCancelButton()).ask(project)
-        return createAgain
-    }
+    private fun confirmCreateAgain(): Boolean = MessageDialogBuilder.yesNo(
+        TasklaneBundle.message("dialog.task.gone.title"),
+        TasklaneBundle.message("dialog.task.gone.question"),
+    ).yesText(TasklaneBundle.message("dialog.task.gone.confirm")).noText(Messages.getCancelButton()).ask(project)
 
     private fun hierarchyCompanions(): List<RepoScoped>? = when {
         isNote -> emptyList()

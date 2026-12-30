@@ -4,7 +4,6 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.tasklane.code.CodeAnchors
-import com.tasklane.domain.command.TaskCommand
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
 
@@ -55,26 +54,13 @@ internal class NewTaskFromCodeAction : DumbAwareAction() {
         val snapshot = service.snapshot.value
         val repo = snapshot.activeRepo
 
-        val dialog = TaskEditDialog(
+        TaskEditDialog(
             project,
             snapshot.config,
             repo,
             initialBody = if (anchor.isRange) "" else CodeAnchors.selection(e),
             initialAnchors = listOf(anchor),
             isNew = true,
-        )
-        if (!dialog.showAndGet()) return
-        service.applyAll(
-            dialog.companions + TaskCommand.Create(
-                repo = repo,
-                body = dialog.body,
-                stateId = dialog.stateId,
-                priorityId = dialog.priorityId,
-                tags = dialog.tags,
-                dueDate = dialog.dueDate,
-                anchors = dialog.anchors,
-                parentId = dialog.parentId,
-            ),
-        )
+        ) { service.applyAll(it.companions + it.fields.create(repo), wait = true) }.show()
     }
 }

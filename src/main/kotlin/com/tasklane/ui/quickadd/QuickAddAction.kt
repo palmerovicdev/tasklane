@@ -4,7 +4,6 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.project.DumbAwareAction
 import com.intellij.openapi.project.Project
-import com.tasklane.domain.command.TaskCommand
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.TaskService
 import com.tasklane.ui.editor.TaskEditDialog
@@ -58,20 +57,12 @@ internal class QuickAddAction : DumbAwareAction() {
             if (service.isReadOnly(repo)) return
             editing.add(project)
             try {
-                val dialog = TaskEditDialog(
+                TaskEditDialog(
                     project,
                     snapshot.config,
                     repo,
                     initialState = if (note) TasklaneConfig.NOTE else null,
-                )
-                if (!dialog.showAndGet() || project.isDisposed || service.isReadOnly(repo)) return
-                service.applyAll(
-                    dialog.companions + TaskCommand.Create(
-                        repo, dialog.body, dialog.stateId, dialog.priorityId, dialog.tags, dialog.dueDate,
-                        anchors = dialog.anchors,
-                        parentId = dialog.parentId,
-                    ),
-                )
+                ) { !project.isDisposed && service.applyAll(it.companions + it.fields.create(repo), wait = true) }.show()
             } finally {
                 editing.remove(project)
             }

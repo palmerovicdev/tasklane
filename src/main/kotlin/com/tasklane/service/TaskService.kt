@@ -348,8 +348,10 @@ class TaskService(
      * agente por detrás. Deshacer lo propio respeta lo del agente: ver
      * [TaskCommand.Revert].
      */
-    fun apply(command: TaskCommand, undoable: Boolean = true) = metrics.time(TasklaneMetrics.Op.COMMAND) {
-        synchronized(gate) { applyLocked(command, onChange = if (undoable) recorder(command) else null) }
+    fun apply(command: TaskCommand, undoable: Boolean = true) {
+        metrics.time(TasklaneMetrics.Op.COMMAND) {
+            synchronized(gate) { applyLocked(command, onChange = if (undoable) recorder(command) else null) }
+        }
     }
 
     /**
@@ -366,8 +368,16 @@ class TaskService(
      *
      * Lo que se aplica es [TaskCommand.Batch], así que la semántica es la de los comandos
      * sueltos por construcción.
+     *
+     * @param wait para quien no puede dar por hecho que se guardó, que es el diálogo de una
+     *   tarea: lo que iría en segundo plano se espera, con la misma barra pero delante, y
+     *   cancelar también es no haber guardado.
+     * @return si se aplicó. `false` si no se pudo —la base ocupada por otro programa, la
+     *   jerarquía, un repositorio en solo lectura—, y entonces no cambió nada. De lo que se fue
+     *   a segundo plano no se sabe todavía, y es `true`.
      */
-    fun applyAll(commands: List<RepoScoped>) = applyAll(commands) { command -> recorder(command) }
+    fun applyAll(commands: List<RepoScoped>, wait: Boolean = false): Boolean =
+        applyAll(commands, wait) { command -> recorder(command) }
 
     /**
      * Borra estas tareas y ofrece **deshacerlo** (2.9.0): un aviso con *Undo*, y `⌘Z` en
@@ -379,48 +389,59 @@ class TaskService(
      * lote cuenta filas, que es lo que decide si cabe en el gesto o va en segundo plano.
      */
     fun delete(tasks: List<Task>) {
-        applyAll(tasks.map { TaskCommand.Delete(it.repo, listOf(it.id)) }) { command ->
+        applyAll(tasks.map { TaskCommand.Delete(it.repo, listOf(it.id)) }, wait = false) { command ->
             { change -> record(command, change)?.let(::offerUndo) ?: notifyForGood(change) }
         }
     }
 
     /** @param onChange qué hacer con lo que cambió el comando que al final se aplica. */
-    private fun applyAll(commands: List<RepoScoped>, onChange: (TaskCommand) -> ((Change) -> Unit)?) {
-        when {
-            commands.isEmpty() -> return
-            commands.size <= BULK_INLINE -> metrics.time(TasklaneMetrics.Op.COMMAND) {
+    private fun applyAll(commands: List<RepoScoped>, wait: Boolean, onChange: (TaskCommand) -> ((Change) -> Unit)?): Boolean {
+        if (commands.isEmpty()) return true
+        if (commands.size <= BULK_INLINE) {
+            return metrics.time(TasklaneMetrics.Op.COMMAND) {
                 val command = commands.singleOrNull() ?: TaskCommand.Batch(commands)
                 synchronized(gate) { applyLocked(command, onChange = onChange(command)) }
             }
-            else -> ProgressManager.getInstance().run(
-                object : ProgressTask.Backgroundable(
-                    project,
-                    TasklaneBundle.message("bulk.progress", commands.size),
-                    true,
-                ) {
-                    override fun run(indicator: ProgressIndicator) {
-                        indicator.isIndeterminate = false
-                        metrics.time(TasklaneMetrics.Op.COMMAND) {
-                            synchronized(gate) {
-                                // La caché grande: una transacción de miles de filas
-                                // repartidas por todos los índices. Medido sobre 100.000
-                                // tareas, dos mil filas pasan de 965 ms a 739.
-                                val command = TaskCommand.Batch(commands)
-                                inBulk {
-                                    applyLocked(
-                                        command,
-                                        { done, total ->
-                                            indicator.checkCanceled()
-                                            indicator.fraction = done.toDouble() / total.coerceAtLeast(1)
-                                        },
-                                        onChange = onChange(command),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                },
+        }
+        val title = TasklaneBundle.message("bulk.progress", commands.size)
+        if (wait) {
+            var applied = false
+            ProgressManager.getInstance().runProcessWithProgressSynchronously(
+                { applied = applyBulk(commands, ProgressManager.getInstance().progressIndicator, onChange) },
+                title,
+                true,
+                project,
             )
+            return applied
+        }
+        ProgressManager.getInstance().run(
+            object : ProgressTask.Backgroundable(project, title, true) {
+                override fun run(indicator: ProgressIndicator) {
+                    applyBulk(commands, indicator, onChange)
+                }
+            },
+        )
+        return true
+    }
+
+    private fun applyBulk(commands: List<RepoScoped>, indicator: ProgressIndicator, onChange: (TaskCommand) -> ((Change) -> Unit)?): Boolean {
+        indicator.isIndeterminate = false
+        return metrics.time(TasklaneMetrics.Op.COMMAND) {
+            synchronized(gate) {
+                // La caché grande: una transacción de miles de filas repartidas por todos los
+                // índices. Medido sobre 100.000 tareas, dos mil filas pasan de 965 ms a 739.
+                val command = TaskCommand.Batch(commands)
+                inBulk {
+                    applyLocked(
+                        command,
+                        { done, total ->
+                            indicator.checkCanceled()
+                            indicator.fraction = done.toDouble() / total.coerceAtLeast(1)
+                        },
+                        onChange = onChange(command),
+                    )
+                }
+            }
         }
     }
 
@@ -710,22 +731,22 @@ class TaskService(
      *   borrado, desde la 2.9.0). Lo de antes se lee dentro de la misma transacción que lo
      *   escribe, así que no hay una versión intermedia de la tarea que pueda colarse entre
      *   leerla y cambiarla. `null` es no guardar nada, y entonces no cuesta nada.
+     * @return si [command] quedó aplicado, aunque no hubiera nada que cambiar.
      */
     private fun applyLocked(
         command: TaskCommand,
         progress: (Int, Int) -> Unit = { _, _ -> },
         onRejected: (() -> Unit)? = null,
         onChange: ((Change) -> Unit)? = null,
-    ) {
+    ): Boolean {
         val before = _snapshot.value
         val view = reducer.view(before, command)
         val store = store
+        val viewOnly = reducer.isViewOnly(before.config, command)
 
-        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command) ||
-            reducer.isViewOnly(before.config, command)
-        ) {
+        if (store == null || store.readOnly || recovering || damaged || isReadOnly(command) || viewOnly) {
             if (view !== before) _snapshot.value = view
-            return
+            return viewOnly
         }
 
         val repo = (command as? RepoScoped)?.repo ?: before.activeRepo
@@ -796,12 +817,13 @@ class TaskService(
             }
         }
 
-        if (failed) return
+        if (failed) return false
         val touched = applied != null && applied.rows > 0
         _snapshot.value = if (touched) view.touched() else view
         applied?.parked?.takeIf { it.count > 0 }?.let(::reportParked)
         if (touched && !change.isEmpty) onChange?.invoke(change)
         if (applied != null && anchored.isNotEmpty()) _anchorsWritten.tryEmit(anchored)
+        return true
     }
 
     /**

@@ -41,7 +41,7 @@ data class TaskFields(
         parentId = if (parentId == opened.parentId) null else Optional.ofNullable(parentId),
     )
 
-    /** Una tarea nueva con todo esto: para no perder lo escrito si la que se editaba ya no está. */
-    fun create(repo: RepoKey): TaskCommand.Create =
-        TaskCommand.Create(repo, body, stateId, priorityId, tags, dueDate, anchors, parentId = parentId)
+    /** Una tarea nueva con todo esto. */
+    fun create(repo: RepoKey, id: TaskId? = null): TaskCommand.Create =
+        TaskCommand.Create(repo, body, stateId, priorityId, tags, dueDate, anchors, id, parentId)
 }

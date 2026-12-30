@@ -1732,29 +1732,22 @@ internal class TasklanePanel(
         // puede dar otro: la captura pegada se habría escrito en un repositorio y la
         // tarea nacería en el otro, con la imagen rota desde el primer segundo.
         val repo = parent?.repo ?: snapshot.activeRepo
-        val dialog = TaskEditDialog(project, snapshot.config, repo, initialState = target, initialParentId = parent?.id)
-        if (!dialog.showAndGet()) return
         val id = TaskId.random()
-        service.applyAll(
-            dialog.companions + TaskCommand.Create(
-                repo,
-                dialog.body,
-                dialog.stateId,
-                dialog.priorityId,
-                dialog.tags,
-                dialog.dueDate,
-                anchors = dialog.anchors,
-                id = id,
-                parentId = dialog.parentId,
-            ),
-        )
+        val dialog = TaskEditDialog(project, snapshot.config, repo, initialState = target, initialParentId = parent?.id) {
+            service.applyAll(it.companions + it.fields.create(repo, id), wait = true)
+        }
+        if (!dialog.showAndGet()) return
         // Its parent may be folded: a subtask that is not seen looks like one that was not created.
         if (dialog.parentId != null) follow(setOf(id))
     }
 
     fun editSelected() {
         val task = selectedTasks().singleOrNull() ?: return
-        val dialog = TaskEditDialog(
+        // UN comando y no seis. Hasta la Fase 1 esto mandaba uno por campo, y cada uno
+        // producía un snapshot: seis copias de la lista del repositorio y hasta seis
+        // repintados del árbol por un solo clic en *Guardar*. Ver
+        // [TaskCommand.UpdateTask]. Y sólo con lo que se tocó: ver [TaskFields].
+        TaskEditDialog(
             project,
             snapshot.config,
             task.repo,
@@ -1766,20 +1759,16 @@ internal class TasklanePanel(
             task.anchors,
             initialParentId = task.parentId,
             editingTaskId = task.id,
-        )
-        if (!dialog.showAndGet()) return
-        // UN comando y no seis. Hasta la Fase 1 esto mandaba uno por campo, y cada uno
-        // producía un snapshot: seis copias de la lista del repositorio y hasta seis
-        // repintados del árbol por un solo clic en *Guardar*. Ver
-        // [TaskCommand.UpdateTask]. Y sólo con lo que se tocó: ver [TaskFields].
-        val fields = dialog.fields
-        val command = if (dialog.createAgain) {
-            // Su principal pudo irse con ella, y el almacén rechazaría lo que se quiere salvar.
-            fields.copy(parentId = fields.parentId?.takeIf { service.task(it) != null }).create(task.repo)
-        } else {
-            fields.changesSince(dialog.opened, task.repo, task.id)
-        }
-        service.applyAll(dialog.companions + command)
+        ) { dialog ->
+            val fields = dialog.fields
+            val command = if (dialog.createAgain) {
+                // Su principal pudo irse con ella, y el almacén rechazaría lo que se quiere salvar.
+                fields.copy(parentId = fields.parentId?.takeIf { service.task(it) != null }).create(task.repo)
+            } else {
+                fields.changesSince(dialog.opened, task.repo, task.id)
+            }
+            service.applyAll(dialog.companions + command, wait = true)
+        }.show()
     }
 
     // ------------------------------------------------------------- subtasks

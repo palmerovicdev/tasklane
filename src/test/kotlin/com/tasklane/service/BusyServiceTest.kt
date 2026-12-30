@@ -1,10 +1,14 @@
 package com.tasklane.service
 
 import com.tasklane.data.sqlite.TaskStore
+import com.tasklane.domain.command.Mutation
+import com.tasklane.domain.command.TaskCommand
+import com.tasklane.domain.model.TaskId
 import com.tasklane.domain.model.TasklaneConfig
 import com.tasklane.service.ServiceFixture.Companion.REPO
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,12 +18,42 @@ import org.junit.Test
  */
 class BusyServiceTest {
 
+    private val a = TaskId("a")
+
     private fun eventually(what: String, condition: () -> Boolean) {
         val end = System.nanoTime() + 10_000_000_000
         while (!condition()) {
             assertTrue(what, System.nanoTime() < end)
             Thread.sleep(20)
         }
+    }
+
+    // ----------------------------------------------------- guardar contesta si guardó
+
+    @Test
+    fun `con la base ocupada guardar dice que no, y despues que si`() = ServiceFixture.use {
+        create("a")
+        val edit = listOf(TaskCommand.UpdateBody(REPO, a, "escrito"))
+
+        val saved = held { service.applyAll(edit) }
+
+        assertFalse(saved)
+        assertEquals("a", service.task(a)?.body)
+        assertEquals(1, notes.size)
+        assertTrue(service.applyAll(edit))
+        assertEquals("escrito", service.task(a)?.body)
+    }
+
+    @Test
+    fun `una secundaria de una principal que ya no esta no se da por guardada`() = ServiceFixture.use {
+        create("a")
+        other().use { db -> TaskStore(db).run { write { apply(service.snapshot.value.config, listOf(Mutation.Delete(listOf(a)))) } } }
+        val child = TaskCommand.Create(REPO, "escrito", id = TaskId("hija"), parentId = a)
+
+        assertFalse(service.applyAll(listOf(child)))
+        assertNull(service.task(TaskId("hija")))
+        assertTrue(service.applyAll(listOf(child.copy(parentId = null))))
+        assertEquals("escrito", service.task(TaskId("hija"))?.body)
     }
 
     // ------------------------------------------------------------- quitar un repositorio
