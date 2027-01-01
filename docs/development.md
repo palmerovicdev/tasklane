@@ -20,7 +20,7 @@ Compilar, probar, versionar y publicar. Qué hace el plugin está en el
 | | |
 |---|---|
 | **Con valor** (por defecto) | Compila contra el IDE ya instalado. **Descarga cero.** |
-| **Vacío** (`-PlocalIdePath=`) | Descarga `platformVersion`, la versión mínima soportada. Es lo que hace CI. |
+| **Vacío** (`-PlocalIdePath=`) | Descarga `platformVersion`, la versión mínima soportada. |
 
 Compilar contra un IDE local más nuevo que `sinceBuild` tiene un coste: el compilador
 no puede garantizar el suelo. `verifyPluginProjectConfiguration` lo avisa con dos
@@ -30,7 +30,7 @@ mensajes que en local son **esperados**:
 - `sourceCompatibility 21, la plataforma pide 25` — no se sube a 25 a propósito:
   generaría bytecode que no arranca en 2026.1, que todavía corre sobre Java 21.
 
-CI compila con `-PlocalIdePath=` contra la 2026.1.5 real —`IU`: desde la 2025.3 no hay
+Con `-PlocalIdePath=` se compila contra la 2026.1.5 real —`IU`: desde la 2025.3 no hay
 Community que descargar—, y ahí sí se detecta cualquier uso accidental de una API posterior.
 
 > **Nota sobre la versión de Kotlin.** Debe ser >= la que usa el IDE contra el que
@@ -53,11 +53,9 @@ Community que descargar—, y ahí sí se detecta cualquier uso accidental de un
 ./gradlew test --tests '*ScaleBenchmark' -PbenchN=100000 -PtestHeap=4g   # el banco, con techos que rompen el build
 ```
 
-Cada noche, [`nightly.yml`](../.github/workflows/nightly.yml) lanza el banco sobre **un millón
-de tareas** con el heap de fábrica del IDE —2 GB— y las pruebas de caída con treinta muertes
-por escenario en los tres sistemas. Los techos son los presupuestos de cada fase —16 ms en el
-EDT, 50 ms para editar, 150 MB de heap— y no cifras de un portátil, así que un runner más
-lento no los rompe sin que algo haya empeorado. Deja las cifras de cada noche en un CSV.
+El banco a **un millón de tareas** y las pruebas de caída se lanzan a mano: desde la 4.1.0 no hay workflows de
+GitHub Actions. Los techos son los presupuestos de cada fase —16 ms en el EDT, 50 ms para editar, 150 MB de heap— y
+no cifras de un portátil, así que una máquina más lenta no los rompe sin que algo haya empeorado.
 
 ## Preparar la 4.1.0 para Marketplace
 
@@ -195,7 +193,7 @@ las anteriores daban por hecho. Se mata el proceso a mitad de escribir —de una
 migración, de la limpieza de imágenes, de la copia y de la propia reparación— y la base queda
 sana siempre; una base dañada **se repara sola** rescatando todo lo que todavía se lee y
 pidiendo a la copia sólo lo que no; cien mil comandos seguidos no mueven ni el heap ni la
-latencia; y cada noche la CI mide un millón de tareas con techos que rompen el build. SQLite
+latencia; y el banco llega a un millón de tareas con techos que rompen el build. SQLite
 pasa a ir empaquetado, porque el del IDE resultó ser API interna, sobre el mismo fichero.
 
 En paralelo al plan de ocho fases fue el **rediseño a tarjetas**, con su propia
@@ -222,7 +220,8 @@ los desconocidos, así que una versión vieja del plugin abre el fichero sin per
 
 ## Publicar
 
-Publicar es un acto deliberado: lo dispara **una etiqueta `vX.Y.Z`**, no un push a `main`.
+Publicar es un acto deliberado y **se hace a mano**: desde la 4.1.0 no hay workflows de GitHub Actions, así que ni un
+push, ni una etiqueta ni un label publican nada.
 
 **Antes de etiquetar**, tres sitios y en este orden:
 
@@ -235,30 +234,19 @@ Publicar es un acto deliberado: lo dispara **una etiqueta `vX.Y.Z`**, no un push
 Y la `<description>` de `plugin.xml`, que nadie toca al subir versión: contrastarla con el
 CHANGELOG antes de publicar.
 
-**Con el label `release` en un PR** —la forma normal—: se suben esos tres sitios en el PR,
-se le pone el label y, **al mergearlo**,
-[`release-on-label.yml`](../.github/workflows/release-on-label.yml) comprueba que
-`vX.Y.Z` no existe todavía y que el CHANGELOG tiene su sección, crea la etiqueta sobre el
-commit del merge, lanza `release.yml` sobre ella y lo dice en un comentario del PR. Poner el
-label a un PR ya mergeado también vale; ponérselo a uno abierto no hace nada hasta mergearlo.
-`release.yml` se lanza a mano (`workflow_dispatch`) porque una etiqueta empujada con el
-`GITHUB_TOKEN` no dispara otros workflows.
+**Con todo ya en `main`:**
 
-**A mano**, con todo ya en `main`:
+1. Generar el zip con `test` y `buildPlugin`, y mirar en su descriptor la versión y las notas.
+2. Subirlo en la web del Marketplace, y mirar allí el resultado del Plugin Verifier.
+3. Etiquetar y crear la **release de GitHub** con la sección del CHANGELOG y el zip:
 
 ```bash
 git tag vX.Y.Z && git push origin vX.Y.Z
+gh release create vX.Y.Z build/distributions/tasklane-X.Y.Z.zip --title "Tasklane X.Y.Z" --notes-file notas.md
 ```
 
-Las dos acaban en [`release.yml`](../.github/workflows/release.yml), que comprueba que la
-etiqueta y `pluginVersion` dicen lo mismo, pasa los tests y el Plugin Verifier contra
-2026.1.5 y 2026.2, construye el zip y crea la **release de GitHub** con la sección del
-CHANGELOG y el zip colgado. Si están los secretos de firma, cuelga el zip firmado; si además
-está `PUBLISH_TOKEN`, lo sube al Marketplace. Sin ellos lo avisa y la release sale igual, con
-el zip sin firmar, que es el que se sube a mano en la web del Marketplace.
-
-**Secretos del repositorio.** Los cuatro van como *secrets* de GitHub Actions y no
-tocan el repositorio:
+**Firma y subida desde Gradle.** `signPlugin` y `publishPlugin` leen estas variables de entorno, si se dan. No tocan el
+repositorio:
 
 | | |
 |---|---|

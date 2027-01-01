@@ -40,7 +40,7 @@ This is the part I use the most.
 ## Capturing tasks fast
 
 - **`⌘⌥R` / `Ctrl+Alt+R` from anywhere** opens the task dialog without opening the tool window.
-- **Priority triggers**: start with `!!!` and the task is created as High. Triggers are configurable per priority.
+- **Triggers**: type `!!!` and a space anywhere in the text and the task is High; `@doing` does the same for the state. They turn into badges, and you can configure them per priority and per state.
 - **Inline tags**: type `#api` and a space in the text and it becomes a tag chip. It ignores `#123`, `C#` and anything inside code.
 - **Tag suggestions** from the repo, with counts. Just click the tags field to see them, so you don't end up with both `#api` and `#apis`.
 - **Paste a list → get a list.** `⌘V` in the task list with some text creates one task per line. Bullets, numbers and `[ ]` are stripped, and URLs become links. Great for meeting notes.
@@ -137,13 +137,14 @@ Settings live under *Settings → Tools → Tasklane*:
 - **Save to file**: `.md`, `.csv` (opens fine in Excel) or `.txt`, for the selection, a group, a state or the whole repo.
 - **Repository archive (`.zip`)** with all tasks and their screenshots. Import merges by id, shows you a summary first and never overwrites newer tasks.
 - **Local SQLite database** in `.idea/tasklane/`, with its own `.gitignore`, so nothing shows up in `git status` unless you want it to.
+- **Another program can use the same database at the same time.** Neither loses what the other writes, and outside changes show up within a second.
 - **Daily backup**, an integrity check after a crash, and **automatic repair** if the database ever gets damaged. The damaged file is kept, never deleted. It's tested by killing the process mid-write.
 - **Image housekeeping**: unused screenshots are cleaned up automatically, there's a size counter and cleanup buttons, and a warning if a repo's images go over a size you choose.
 - *Tasklane: Diagnostics* shows counts, disk usage, backup status and latencies.
 
 ## Performance and accessibility
 
-- Built for big lists: a nightly CI benchmark runs on **a million tasks** with the IDE's default 2 GB heap. Counting, grouping and searching all run off the UI thread.
+- Built for big lists: a benchmark covers up to **a million tasks** with the IDE's default 2 GB heap. Counting, grouping and searching all run off the UI thread.
 - The whole tool window works from the **keyboard**. `Tab` even walks through the links, checkboxes and badges on a card. The list, the search field and the dialog all have proper screen reader labels.
 - Every action is in the Keymap and in Find Action, so you can rebind anything.
 

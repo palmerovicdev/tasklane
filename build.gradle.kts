@@ -161,7 +161,9 @@ intellijPlatform {
                   commands in the terminal. The default command was never affected.</li>
               <li>Security: the MCP tools only anchor and read files of the project.</li>
             </ul>
-            <p><b>Compatibility:</b> no database schema change.</p>
+            <p><b>Compatibility:</b> no database schema change. Do not run an older version of
+               Tasklane alongside another program that writes to the database: it does not notice
+               changes made outside.</p>
             <h3>4.0.1</h3>
             <ul>
               <li>Fixed: errors on 2026.1 and 2026.2 when opening the board, creating the first

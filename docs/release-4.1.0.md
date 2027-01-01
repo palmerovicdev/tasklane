@@ -11,7 +11,13 @@
 - Cuatro fallos anteriores que aparecieron al probarlo con la versión de terminal: deshacer una etiqueta, los
   contadores al aparcar, la fecha al borrar una prioridad y la gracia de una captura pegada otra vez.
 - Lleva las capturas de la ficha que sólo estaban en `origin/main`.
-- Textos al día en `gradle.properties`, `changeNotes`, `CHANGELOG.md` y el manual. La `<description>` no cambia.
+- Dos correcciones de seguridad: una orden de agente con comillas alrededor de un marcador se rechaza, y las
+  herramientas MCP sólo anclan y leen ficheros del proyecto.
+- Textos al día en `gradle.properties`, `changeNotes`, `CHANGELOG.md`, el manual, el `README.md` y el texto de Reddit.
+- La `<description>` cuenta lo nuevo, y se corrige lo que se había quedado atrás desde la 2.30.0: los triggers valen en
+  cualquier sitio del texto, también los de estado y al editar, y el contador de imágenes ya no dice `1 img`.
+
+- Sin los workflows de GitHub Actions: la versión se genera y se sube a mano.
 
 ## Aviso para quien actualiza
 
@@ -35,6 +41,9 @@ El esquema sigue en la versión 2: la 4.0.1 abre lo que escribe la 4.1.0.
   3 avisos de `SearchEverywhereContributor`.
 - El ZIP no lleva el índice de opciones de búsqueda, como el de la 4.0.1: sólo se genera al compilar contra la
   plataforma mínima. La búsqueda de *Settings* no encuentra las opciones de Tasklane por su texto.
+
+- Subir a mano al carrusel las diapositivas `11-break-tasks-into-subtasks.png` y `12-notes-next-to-your-tasks.png`: el
+  2027-01-01 la ficha tenía 10 capturas. La 4.1.0 no cambia nada que se vea en ellas.
 
 ## Artefacto
 
