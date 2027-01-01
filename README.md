@@ -138,6 +138,8 @@ empty state here", "check this before I push". Too small for Jira or GitHub Issu
   Cursor or any MCP client can list, search, read, create, update and complete tasks, and
   tick checklist items. There is deliberately no delete tool.
 - Agents get anchors resolved to **today's** line and the file paths of the screenshots.
+- The MCP tools only anchor, and only read code from, files of the project, and a task title is
+  quoted for your shell, so it doesn't run as a command.
 - *Hand Off to Agent* opens an IDE terminal tab with your agent already working on the
   task: Claude Code by default, or Codex, Gemini, or anything else you add in the settings.
   The agent closes the task when it's done.
@@ -183,7 +185,9 @@ screenshots and checklists like a task, but **no state, priority or due date**. 
 - **Data you can trust**: a daily backup, an integrity check after a crash, and automatic
   repair that keeps the damaged file instead of deleting it, tested by killing the process
   mid-write.
-- **Built for huge lists**: a nightly benchmark runs on a million tasks, and anything that
+- **Safe to share**: another program can use the same database at the same time. Neither loses
+  what the other writes, and outside changes show up within a second.
+- **Built for huge lists**: benchmarked with up to a million tasks, and anything that
   grows with the list runs off the UI thread.
 - **Accessible**: the whole tool window works from the keyboard, its parts have
   screen-reader names, and every action can be rebound in the Keymap.
@@ -257,13 +261,12 @@ preserve parent IDs; text and CSV exports show descendants with indentation.
 ```
 
 It compiles against the IDE that `localIdePath` in `gradle.properties` points to, so nothing
-is downloaded; an empty `-PlocalIdePath=` downloads the minimum supported platform, as CI
-does. Requirements, versioning rules and the release process are in
+is downloaded; an empty `-PlocalIdePath=` downloads the minimum supported platform.
+Requirements, versioning rules and the release process are in
 [`docs/development.md`](docs/development.md).
 
-**Releasing:** bump `pluginVersion`, `changeNotes` and `CHANGELOG.md` in a pull request, add
-the **`release`** label and merge it. The `vX.Y.Z` tag, the GitHub release with the zip and,
-when the signing secrets are set, the Marketplace upload follow on their own.
+**Releasing:** bump `pluginVersion`, `changeNotes` and `CHANGELOG.md`, build the zip and upload it to the
+Marketplace by hand. The steps are in [`docs/development.md`](docs/development.md#publicar).
 
 ## Documentation
 

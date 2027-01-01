@@ -233,7 +233,9 @@
                 <code>[image]</code>. <code>&#8984;Z</code> undoes it like any other edit,
                 clicking the preview opens it full size, and deleting <code>[image]</code> removes
                 it. A missing image shows a marker instead of disappearing.</li>
-            <li><b>State and priority</b> as dropdowns, seeded from the tab you were on.</li>
+            <li><b>State and priority</b> as dropdowns, seeded from the tab you were on.
+                <code>&#8984;&#8997;&larr;/&rarr;</code> / <code>Ctrl+Alt+&larr;/&rarr;</code>
+                changes the state without leaving the text.</li>
             <li><b>A due date</b> from presets &mdash; today, tomorrow, end of week, next week
                 &mdash; or from a calendar. It falls due at the <i>end</i> of the day, so a task set
                 for today is not born overdue; once past, the card shows it in red and the
@@ -253,11 +255,15 @@
             <li><b>Code anchors as chips</b>, each one removable: captured from the editor, or
                 typed as <code>path:line</code> with the path completed as you type. A GitHub
                 <code>#L42</code> link or a stack trace's <code>(42)</code> works too.</li>
-            <li><b>Priority triggers</b>: typing <code>!!! Fix the login</code> creates <i>Fix the
-                login</i> at <i>High</i>. The prefix moves the priority dropdown as you type and is
-                never saved. The longest match wins, a trailing space is required, deleting the
-                prefix gives the old priority back, and picking one by hand beats it. Only when
-                creating.</li>
+            <li><b>Priority and state triggers</b>: type <code>!!!</code> and a space anywhere in
+                the text and the task is <i>High</i>; <code>@doing</code> does the same for the
+                state. The trigger becomes a badge, moves the dropdown and is never saved in the
+                text; deleting the badge gives the old value back. They work when editing too, and
+                never inside code.</li>
+            <li><b>It closes only once the task is saved.</b> If it cannot be saved, it stays open
+                with everything you wrote. Editing saves only the fields you touched, so what an
+                agent changed meanwhile stays, and if the task was deleted elsewhere you can save
+                your text as a new one.</li>
             <li><code>Escape</code> closes the dialog even with the caret inside the body.</li>
         </ul>
 
@@ -276,6 +282,8 @@
             <li><b>No delete tool</b>, on purpose: deleting stays with you and its Undo. Nothing
                 is loaded unless the MCP Server plugin is enabled, and Tasklane opens no port of
                 its own.</li>
+            <li><b>The tools stay inside the project</b>: they only anchor, and only read code from,
+                files of the project.</li>
             <li><b>Hand Off to Agent</b> in the card menu opens a tab of the IDE's terminal in the
                 task's repository, with your agent working on that task &mdash; <code>claude</code>
                 out of the box. The task stays where it is while the agent works, and the agent
@@ -283,7 +291,9 @@
                 each with its name and command (<code>codex {prompt}</code>,
                 <code>gemini -i {prompt}</code>&hellip;): with more than one, <i>Hand Off to
                 Agent</i> becomes a submenu to pick one. The prompt is yours too, and the
-                request is quoted for your shell, so a task title never runs as a command.
+                request is quoted for your shell, so a task title never runs as a command; a
+                command that would break that quoting, such as <code>claude "{prompt}"</code>, is
+                refused.
                 <b>Copy Agent Prompt</b> copies the same request for an agent's chat, and <b>Copy
                 Agent Instructions</b> a paragraph for <code>CLAUDE.md</code> or
                 <code>AGENTS.md</code>. The Terminal plugin is optional.</li>
@@ -425,7 +435,7 @@
                 opens on click, loaded in the background.</li>
             <li><b>Pin an image over the editor</b>: the enlarged view has a pin that keeps it on
                 top while you code &mdash; the bug to reproduce, the design to copy. The
-                <code>1 img</code> counter on a card opens it too, and previews it on hover.</li>
+                image counter on a card opens it too, and previews it on hover.</li>
             <li><b>Unused images are cleaned up on their own</b>, a day after the last task stopped
                 pointing at them.</li>
             <li><b>Settings shows how much the active repository's images weigh</b>, with
@@ -437,7 +447,7 @@
 
         <h3>Settings &rarr; Tools &rarr; Tasklane</h3>
         <ul>
-            <li><b>States</b>, as a table: name, default state for new tasks, whether it means
+            <li><b>States</b>, as a table: name, trigger, default state for new tasks, whether it means
                 done, how it groups its tasks and which date it groups by. The order is the order
                 of the tabs: drag a row by its handle or use the arrows. Deleting a state asks where
                 its tasks should go, and making a state terminal offers to fill in completion dates
@@ -455,10 +465,10 @@
                 colour for light and dark themes. Renaming does not touch the tasks' modification
                 date.</li>
             <li>Nothing is written until <i>Apply</i> &mdash; <i>Cancel</i> leaves the project as
-                it was &mdash;, and mistakes are flagged first: blank names, two priorities with the
-                same trigger, a trigger with a space. There is always at least one state and one
+                it was &mdash;, and mistakes are flagged first: blank names, a repeated
+                trigger, a trigger with a space. There is always at least one state and one
                 priority.</li>
-            <li><b>Priority triggers</b> can be turned off altogether.</li>
+            <li><b>Priority and state triggers</b> can be turned off altogether.</li>
             <li><b>Repository depth</b>: how deep to look for repositories under the project root
                 &mdash; a view filter, never a delete.</li>
             <li><b>Code anchor marks</b>: gutter icon, inline chip or none. This one is yours alone
@@ -518,6 +528,9 @@
                 database the plugin keeps out of your diffs with its own <code>.gitignore</code>.
                 <b>States and priorities</b> live in <code>.idea/tasklane.xml</code>, which is meant
                 to be committed: that is how a team shares a workflow.</li>
+            <li><b>Another program can use the same database at the same time</b>: neither loses what
+                the other writes, and changes made outside show up in the tool window, the status
+                bar and the editor within a second.</li>
             <li><b>A daily backup</b>, <code>tasklane.db.backup</code>, made in the background
                 only when something changed.</li>
             <li><b>A check after an unclean shutdown</b>: if the database is damaged, nothing more
