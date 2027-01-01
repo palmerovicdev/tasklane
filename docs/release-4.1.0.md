@@ -16,7 +16,6 @@
 - Textos al día en `gradle.properties`, `changeNotes`, `CHANGELOG.md`, el manual, el `README.md` y el texto de Reddit.
 - La `<description>` cuenta lo nuevo, y se corrige lo que se había quedado atrás desde la 2.30.0: los triggers valen en
   cualquier sitio del texto, también los de estado y al editar, y el contador de imágenes ya no dice `1 img`.
-
 - Sin los workflows de GitHub Actions: la versión se genera y se sube a mano.
 
 ## Aviso para quien actualiza
@@ -26,7 +25,7 @@ El esquema sigue en la versión 2: la 4.0.1 abre lo que escribe la 4.1.0.
 ## Comprobaciones observadas
 
 - `clean test verifyPluginProjectConfiguration buildPlugin --offline --no-build-cache` contra el IntelliJ IDEA
-  2026.3.2 instalado, sin descargar ningún IDE: build correcto; 1.265 pruebas, 0 fallos, 21 omitidas.
+  2026.3.2 instalado, sin descargar ningún IDE: build correcto; 1.273 pruebas, 0 fallos, 21 omitidas.
 - El descriptor del ZIP indica `4.1.0`, `since-build 261.27258.48` y las notas de esta versión. Los ficheros son los
   mismos que en la 4.0.1.
 - Comparadas las referencias de las clases con las del ZIP de la 4.0.1: la única llamada nueva a la plataforma es
@@ -48,4 +47,4 @@ El esquema sigue en la versión 2: la 4.0.1 abre lo que escribe la 4.1.0.
 ## Artefacto
 
 - `build/distributions/tasklane-4.1.0.zip`
-- SHA-256: `3d05f1bc5c5524822a4433b72f82321f3cd1211df10129e39ee66a4643542f97`
+- SHA-256: `690da9fd28d05d7884783808d49d0a8452e55604230303b98a20b7ab8f75bd4c`
